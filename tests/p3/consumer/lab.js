@@ -29,6 +29,7 @@ async function mount(name, options = {}) {
   const log = { changes: [], diagnostics: [], states: [] };
   const handle = createBpmnCanvas(el, {
     xml,
+    businessPolicy: window.__fixture?.businessPolicy,
     ...rest,
     onChange: (c) => log.changes.push(c),
     onDiagnostic: (d) => log.diagnostics.push(d),
@@ -197,7 +198,7 @@ window.lab = {
     const protoFns = () => Object.getOwnPropertyNames(BpmnUpdater.prototype).filter((k) => typeof BpmnUpdater.prototype[k] === "function").map((k) => `${k}:${BpmnUpdater.prototype[k].toString().length}`).join("|");
     const before = { dataInput: createDataInput(), proto: protoFns(), badges: document.querySelectorAll(".bjs-powered-by").length, updaterIsUpstream: Object.getPrototypeOf(hostModeler.get("bpmnUpdater")) === BpmnUpdater.prototype };
     try { hostModeler.get("commandStack").undo(); } catch { /* nothing to undo after the upstream error */ }
-    const { id } = await mount("notation", { profile: "legend" });
+    const { id } = await mount("notation", { profile: "look-annotated" });
     const ours = get(id).handle;
     const after = { dataInput: createDataInput(), proto: protoFns(), badges: document.querySelectorAll(".bjs-powered-by").length, updaterIsUpstream: Object.getPrototypeOf(hostModeler.get("bpmnUpdater")) === BpmnUpdater.prototype };
     const badge = hostA.el.querySelector(".bjs-powered-by");
