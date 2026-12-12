@@ -41,6 +41,8 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.XSD_MIRROR_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.XSD_MIRROR_SECRET_KEY }}
           AWS_DEFAULT_REGION: bhs
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
         run: aws s3 cp --recursive --endpoint-url https://s3.bhs.io.cloud.ovh.net s3://bpmn-canvas-xsd-mirror/bpmn-xsd/20100501/ node_modules/.cache/bpmn-xsd/
 
       - name: Install Chromium for the browser tests
@@ -68,6 +70,8 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.XSD_MIRROR_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.XSD_MIRROR_SECRET_KEY }}
           AWS_DEFAULT_REGION: bhs
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
         run: aws s3 cp --recursive --endpoint-url https://s3.bhs.io.cloud.ovh.net s3://bpmn-canvas-xsd-mirror/bpmn-xsd/20100501/ node_modules/.cache/bpmn-xsd/
       - name: Acceptance criteria on the packed tarball
         run: node tests/p3/run.mjs
