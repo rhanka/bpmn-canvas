@@ -59,6 +59,8 @@ try {
   page.on("console", (m) => consoleLines.push(`[${m.type()}] ${m.text()}`));
   page.on("pageerror", (e) => consoleLines.push(`[pageerror] ${e.message}`));
   page.on("dialog", (d) => d.dismiss());
+  // Browser twin: the consumer pages receive the sealed synthetic policy as caller data (window.__fixture), as in the browser tests.
+  await page.addInitScript((value) => { window.__fixture = value; }, { businessPolicy: JSON.parse(readFileSync(join(repo, "tests/fixtures/x24-externalization/expectations/policy/policy-legacy-synthetic.json"), "utf8")) });
 
   // ---- helpers -------------------------------------------------------------------------
   const ev = (fn, arg) => page.evaluate(fn, arg);
@@ -187,7 +189,7 @@ try {
     rec.screenshots.push({ file: "proofs/p3/shots/03-standard-ours.png", sha256: sha(a) }, { file: "proofs/p3/shots/03-upstream.png", sha256: sha(b) });
     rec.extra.pixelIdentical = sha(a) === sha(b);
     rec.extra.pixelNote = "informative: ids and wrapper differences can change pixels; the criterion is the markup comparison";
-    const { id, hostId } = await ev(() => window.lab.mount("notation", { profile: "legend", width: 900, height: 600 }));
+    const { id, hostId } = await ev(() => window.lab.mount("notation", { profile: "look-annotated", width: 900, height: 600 }));
     await shot("legend-reference", `#${hostId}`);
     await ev((i) => window.lab.destroy(i), id);
   });
