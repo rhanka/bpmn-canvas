@@ -51,6 +51,14 @@ if none works:
 
 A sha256 mismatch aborts the run.
 
+## CI source (since 2026-12-12)
+
+The OMG site now answers HTTP 403 to automated downloads. CI therefore copies the five
+files from a private object-storage bucket (read-only key in the repository secrets
+`XSD_MIRROR_ACCESS_KEY` / `XSD_MIRROR_SECRET_KEY`) into the cache above before the
+tests run. The bucket is not public. The mirrored bytes were checked against the sha256
+table above, and the tests check them again on every run.
+
 ## Validator (test-only)
 
 `xmllint-wasm` 5.3.0, MIT (`COPYING`: "MIT licensed, just like libxml";

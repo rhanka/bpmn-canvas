@@ -34,12 +34,14 @@ jobs:
 
       - run: npm ci
 
-      # The OMG schemas are downloaded on demand (their redistribution terms are unclear) and
-      # checked against pinned sha256. Cache them so a run needs no network for them.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: node_modules/.cache/bpmn-xsd
-          key: bpmn-xsd-${{ hashFiles('tests/fixtures/xsd/SOURCE.md') }}
+      # The OMG schemas are not redistributed (see tests/fixtures/xsd/SOURCE.md). CI reads them
+      # from a private mirror; the tests still check each file against its pinned sha256.
+      - name: Fetch the OMG schemas from the private mirror
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.XSD_MIRROR_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.XSD_MIRROR_SECRET_KEY }}
+          AWS_DEFAULT_REGION: bhs
+        run: aws s3 cp --recursive --endpoint-url https://s3.bhs.io.cloud.ovh.net s3://bpmn-canvas-xsd-mirror/bpmn-xsd/20100501/ node_modules/.cache/bpmn-xsd/
 
       - name: Install Chromium for the browser tests
         run: npx playwright-core install --with-deps chromium
@@ -61,10 +63,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright-core install --with-deps chromium
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: node_modules/.cache/bpmn-xsd
-          key: bpmn-xsd-${{ hashFiles('tests/fixtures/xsd/SOURCE.md') }}
+      - name: Fetch the OMG schemas from the private mirror
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.XSD_MIRROR_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.XSD_MIRROR_SECRET_KEY }}
+          AWS_DEFAULT_REGION: bhs
+        run: aws s3 cp --recursive --endpoint-url https://s3.bhs.io.cloud.ovh.net s3://bpmn-canvas-xsd-mirror/bpmn-xsd/20100501/ node_modules/.cache/bpmn-xsd/
       - name: Acceptance criteria on the packed tarball
         run: node tests/p3/run.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
