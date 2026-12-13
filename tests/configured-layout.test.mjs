@@ -171,3 +171,78 @@ for (const [name, options] of Object.entries(cases)) {
     if (options.applications !== false) assert.equal(layout.apps["LX-T"].h, 66);
   });
 }
+
+test("configured reference rows and reserved relation clearances use caller geometry", async () => {
+  const configured = structuredClone(policy);
+  Object.assign(configured.presentation.layout.reservedBands, {
+    referenceMargin: 24, referenceDepartureOffset: 8, itemDepartureOffset: 6,
+    hostApproachOffset: 8, routeBelowApplication: true,
+  });
+  const admitted = readBusinessPolicy(JSON.stringify(configured));
+  for (const applications of [true, false]) {
+    const [{ proc }] = parseProcesses(xml({ applications }), admitted);
+    const { connections, edges, nodes, apps, pmt } = await layoutProcess(proc, {}, admitted);
+    const reference = nodes["LX-D1"];
+    const host = nodes["LX-T"];
+    const clearanceFrom = apps["LX-T"] ?? host;
+    assert.equal(pmt.h, reference.h + 48);
+    assert.equal(reference.y, pmt.y + 24);
+    const path = edges[connections.findIndex(c => c.id === "LX-R1")];
+    assert.equal(path[1][1], reference.y - 8);
+    assert.equal(path.at(-2)[1], clearanceFrom.y + clearanceFrom.h + 8);
+    assert.deepEqual(path.at(-1), [host.x + 5, host.y + host.h]);
+    const itemPath = edges[connections.findIndex(c => c.id === "LX-X4")];
+    assert.equal(itemPath[1][1], nodes["LX-C2"].y - 8);
+    assert.equal(itemPath.at(-2)[1], nodes["LX-I"].y + nodes["LX-I"].h + 6);
+  }
+});
+
+test("configured data links follow the source diagram edge order", () => {
+  const configured = structuredClone(policy);
+  configured.presentation.layout.reservedBands.dataOrder = "diagram";
+  const source = xml({ di: `<BPMNDiagram xmlns="http://www.omg.org/spec/BPMN/20100524/DI"><BPMNPlane bpmnElement="LX-Z">
+    <BPMNEdge bpmnElement="LX-X4"/><BPMNEdge bpmnElement="LX-AI"/>
+    <BPMNEdge bpmnElement="LX-AO"/><BPMNEdge bpmnElement="LX-X5"/>
+  </BPMNPlane></BPMNDiagram>` });
+  const ids = () => parseProcesses(source, configured)[0].proc.connections.filter(c => c.kind === "data").map(c => c.id);
+  assert.deepEqual(ids(), ["LX-X4", "LX-AI", "LX-AO", "LX-X5"]);
+  assert.deepEqual(ids(), ids());
+});
+
+test("configured normalization creates presentation owners once and preserves existing IDs", async () => {
+  const { normalizeProcessDocument } = await import("../dist/internal/process-normalization.js");
+  const configured = structuredClone(policy);
+  configured.classification.metadata.normalization = {
+    externalLaneName: "LX-External", referenceLaneName: "LX-Reference", referenceParticipantName: "LX-Caption",
+    externalCalls: "all",
+  };
+  const admitted = readBusinessPolicy(JSON.stringify(configured));
+  const raw = xml().replace(/<lane id="LX-a".*?<\/lane>/, "")
+    .replace("<flowNodeRef>LX-S</flowNodeRef>", "<flowNodeRef>LX-S</flowNodeRef><flowNodeRef>LX-C1</flowNodeRef>")
+    .replace(/<participant id="LX-OtherPool"[^>]*\/>/, "")
+    .replace(/<process id="LX-Other".*?<\/process>/, "")
+    .replace('id="LX-Lanes"', 'id="LX_External"');
+  const input = new DOMParser().parseFromString(raw, "application/xml");
+  const ids = () => [...input.querySelectorAll("[id]")].map(el => el.id);
+  const original = ids();
+  normalizeProcessDocument(input, admitted);
+  const once = input.documentElement.outerHTML;
+  assert.ok(original.every(id => ids().includes(id)));
+  assert.equal(new Set(ids()).size, ids().length);
+  normalizeProcessDocument(input, admitted);
+  assert.equal(input.documentElement.outerHTML, once);
+  const [{ proc }] = parseProcesses(raw, admitted);
+  assert.equal(proc.lanes[0].name, "LX-External");
+  assert.equal(proc.lanes[0].id, "LX_External_2");
+  assert.deepEqual(proc.lanes[0].nodes.map(n => n.label), ["LX-I", "LX-O", "LX-C1", "LX-C2", "LX-C3"]);
+  assert.equal(proc.lanes[0].nodes.find(n => n.label === "LX-C1").actor, "LX-z");
+  assert.equal(proc.companion.name, "LX-Caption");
+  assert.deepEqual(proc.companion.nodes.map(n => n.label), ["LX-D1", "LX-D2"]);
+  assert.equal(input.querySelector("[id=LX-D1]").parentElement.id, "LX-Main");
+
+  const unpaired = xml().replace(/<participant id="LX-OtherPool"[^>]*\/>/, "");
+  const paired = parseProcesses(unpaired, admitted);
+  assert.equal(paired.length, 1);
+  assert.equal(paired[0].proc.companion.processId, "LX-Other");
+  assert.equal(paired[0].proc.companion.laneId, "LX-Reference");
+});

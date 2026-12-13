@@ -1,3 +1,4 @@
+import { metadataText, normalizeProcessDocument } from "./process-normalization.js";
 import { annotationRole, roleLabel, applicationHost, type BusinessPolicy } from "./business-policy.js";
 // BPMN XML -> layout input. Adapted from an internal TypeScript implementation that
 // mirrors an internal Python model (parse a process, normalize connection kinds and
@@ -32,22 +33,6 @@ const tOf = (n: LayoutNode): string => (n.type || "task").trim().toLowerCase();
 const idOf = (el: Element): string => el.getAttribute("id") ?? "";
 const isPort = (node: LayoutNode): boolean => ["port-in", "port-out"].includes(tOf(node));
 
-function metadataText(el: Element, path: readonly string[]): string | undefined {
-  for (const documentation of kids(el, "documentation")) {
-    let value: unknown;
-    try {
-      value = JSON.parse(documentation.textContent ?? "");
-    } catch {
-      continue;
-    }
-    for (const key of path) {
-      value = value && typeof value === "object" && Object.hasOwn(value, key)
-        ? (value as Record<string, unknown>)[key] : undefined;
-    }
-    if (typeof value === "string") return value;
-  }
-}
-
 function processOwner(el: Element | undefined): Element | null {
   for (let parent = el?.parentElement; parent; parent = parent.parentElement) {
     if (local(parent) === "process") return parent;
@@ -65,6 +50,7 @@ export function parseProcesses(xml: string, policy?: BusinessPolicy): ParsedProc
 export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string): ParsedProcess[] {
   if (typeof DOMParser === "undefined") throw new Error("parseProcesses needs a DOM (DOMParser)");
   const doc = new DOMParser().parseFromString(xml, "application/xml");
+  if (policy?.classification.metadata?.normalization) normalizeProcessDocument(doc, policy);
   const roots = [...doc.documentElement.children];
   // bpmn-js keeps annotations / associations moved or created on a
   // collaboration diagram in the collaboration (bpmn_edit does the same).
@@ -273,6 +259,28 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
       const other = art === c.target ? c.source : c.target;
       taskLane.set(art, laneMembers.get(other) ?? 0);
     }
+  }
+  if (policy?.presentation.layout?.reservedBands?.dataOrder === "diagram") {
+    const planeOwner = participant?.parentElement ?? procEl;
+    const planes = [...procEl.ownerDocument.getElementsByTagNameNS(
+      "http://www.omg.org/spec/BPMN/20100524/DI", "BPMNPlane",
+    )].filter(plane => plane.getAttribute("bpmnElement") === idOf(planeOwner));
+    const order = new Map<string, number>();
+    for (const plane of planes) for (const edge of plane.children) {
+      const ref = edge.getAttribute("bpmnElement");
+      if (edge.localName === "BPMNEdge" && ref && !order.has(ref)) order.set(ref, order.size);
+    }
+    const data = conns.filter(c => c.kind === "data").sort((a, b) => {
+      const ai = order.get(a.id!) ?? Infinity;
+      const bi = order.get(b.id!) ?? Infinity;
+      if (ai !== bi) return ai - bi;
+      const source = byId.get(a.id!)!;
+      const target = byId.get(b.id!)!;
+      if (source === target) return 0;
+      return source.compareDocumentPosition(target) & 4 ? -1 : 1;
+    });
+    let index = 0;
+    for (let i = 0; i < conns.length; i++) if (conns[i]!.kind === "data") conns[i] = data[index++]!;
   }
   const proc: LayoutProcessInput = { name: procEl.getAttribute("name") || procEl.getAttribute("id") || "", lanes, connections: conns };
   if (participant) proc.participantId = idOf(participant);

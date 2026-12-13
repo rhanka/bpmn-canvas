@@ -1,4 +1,5 @@
 import { applicationHost, type BusinessPolicy } from "../business-policy.js";
+import { normalizeProcessDocument } from "../process-normalization.js";
 import { layoutPolicy } from "../legacy-policy.js";
 // On-demand auto-layout. Adapted from an internal implementation (a command that
 // reads the open diagram, lays it out with swimlaneLayout.ts and writes bounds,
@@ -293,6 +294,12 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
     eventBus.on(["diagram.clear", "import.parse.start", "root.set", "commandStack.changed"], () => {
       this.generation += 1;
     });
+    if (this.businessPolicy?.classification.metadata?.normalization) {
+      eventBus.on("import.parse.start", ({ xml }: { xml: string }) => {
+        const doc = new DOMParser().parseFromString(xml, "application/xml");
+        if (normalizeProcessDocument(doc, this.businessPolicy)) return new XMLSerializer().serializeToString(doc);
+      });
+    }
     eventBus.on("diagram.destroy", () => {
       this.destroyed = true;
       this.generation += 1;

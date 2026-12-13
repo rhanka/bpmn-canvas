@@ -161,3 +161,32 @@ test("configured geometry applies by ID and survives undo and save/reopen", { ti
   }
   if (update) writeFileSync(golden, JSON.stringify(expected, null, 1) + "\n");
 });
+
+test("normalized presentation owners receive DI and survive layout and reopen", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const configured = structuredClone(policy);
+  configured.classification.metadata.normalization = {
+    externalLaneName: "LX-External", referenceLaneName: "LX-Reference", referenceParticipantName: "LX-Caption",
+    externalCalls: "all",
+  };
+  Object.assign(configured.presentation.layout.reservedBands, { referenceMargin: 24, referenceDepartureOffset: 8 });
+  const raw = diagram().replace(/<lane id="LX-a".*?<\/lane>/, "")
+    .replace(/<participant id="LX-OtherPool"[^>]*\/>/, "")
+    .replace(/<process id="LX-Other".*?<\/process>/, "")
+    .replace(/<di:BPMNShape id="(?:LX-a|LX-OtherPool|LX-Reference)-DI".*?<\/di:BPMNShape>/g, "");
+  const { result } = await runInBrowser(entry, "LX-Normalize", page => page.evaluate(() => window.configuredLayout()),
+    { cases: ["LX-Raw"], diagrams: { "LX-Raw": raw }, policy: configured });
+  const run = result["LX-Raw"];
+  const [{ proc }] = parseProcesses(run.saved, configured);
+  const { geometry } = run;
+  const bounds = id => geometry.shapes[id];
+  assert.ok(bounds(proc.lanes[0].id));
+  const reference = bounds(proc.companion.participantId);
+  const document = bounds("LX-D1");
+  assert.equal(document.y, reference.y + 24);
+  assert.equal(reference.h, document.h + 48);
+  assert.equal(run.repeated.changed, 0);
+  assert.deepEqual(run.first.skipped, []);
+  assert.deepEqual(run.reopened, geometry);
+  assert.equal(run.undone, run.before);
+});
