@@ -1,0 +1,57 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+import { runInBrowser } from "./browser/harness.mjs";
+import { parseProcesses } from "../dist/layout/index.js";
+import { cases, diagram, policy } from "./fixtures/configured-layout/fixture.mjs";
+
+globalThis.DOMParser = new JSDOM().window.DOMParser;
+
+function semantics(xml) {
+  const doc = new DOMParser().parseFromString(xml, "text/xml");
+  for (const diagram of doc.getElementsByTagNameNS("*", "BPMNDiagram")) diagram.remove();
+  return new domSerializer().serializeToString(doc);
+}
+
+const domSerializer = new JSDOM().window.XMLSerializer;
+
+test("configured geometry applies by ID and survives undo and save/reopen", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const diagrams = Object.fromEntries(Object.entries(cases).map(([name, options]) => [name, diagram(options)]));
+  const { result } = await runInBrowser(entry, "configured-layout", page => page.evaluate(() => window.configuredLayout()),
+    { cases: Object.keys(cases), diagrams, policy });
+  const expected = JSON.parse(readFileSync(new URL("./fixtures/configured-layout/1/di.json", import.meta.url), "utf8"));
+  assert.deepEqual(Object.keys(result), Object.keys(expected));
+  for (const [name, run] of Object.entries(result)) {
+    assert.ok(run.first.changed > 0, name);
+    assert.deepEqual(run.first.skipped, [], name);
+    assert.deepEqual(run.geometry, expected[name], name);
+    assert.equal(run.repeated.changed, 0, name);
+    assert.equal(run.undone, run.before, name);
+    assert.equal(run.redone, run.saved, name);
+    assert.deepEqual(run.reopened, run.geometry, name);
+    assert.deepEqual(run.afterReopen.skipped, [], name);
+    assert.equal(run.afterReopen.changed, 0, name);
+    assert.equal(run.reopenedXml, run.saved, name);
+    assert.equal(semantics(run.saved), semantics(run.before), name);
+    const [{ proc }] = parseProcesses(run.saved, policy);
+    const stored = new DOMParser().parseFromString(run.saved, "text/xml");
+    const owner = id => stored.querySelector(`[id="${id}"]`)?.parentElement?.getAttribute("id");
+    if (proc.companion) {
+      assert.equal(proc.companion.name, "Stored caption");
+      assert.equal(proc.companion.nodes.find(n => n.label === "LX-D1")._task, "LX-T");
+      for (const id of ["LX-D1", "LX-D2", "LX-R1", "LX-R2", "LX-R3", "LX-R4"]) {
+        assert.equal(owner(id), "LX-Main", id);
+      }
+    }
+    if (proc.lanes.some(lane => lane.kind === "external")) {
+      assert.deepEqual(proc.connections.filter(c => c.kind === "trigger").map(c => c.id), ["LX-X1", "LX-X2"]);
+      assert.notDeepEqual(run.geometry.edges["LX-X1"], run.geometry.edges["LX-X3"]);
+      assert.equal(owner("LX-C1"), "LX-Main");
+      assert.equal(owner("LX-X1"), "LX-Main");
+      assert.equal(owner("LX-X2"), "LX-Main");
+    }
+  }
+});

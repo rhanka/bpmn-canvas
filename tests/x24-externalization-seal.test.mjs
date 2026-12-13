@@ -1049,7 +1049,18 @@ test("x24 seal: the reseal receipts chain the seals and record every changed fil
     for (const f of r.supersedesFiles) pins.set(f.path, f.new);
     for (const f of r.addedFiles) pins.set(f.path, { bytes: f.bytes, sha256: f.sha256 });
   });
-  for (const [path, pin] of pins) assert.deepEqual(pinOf(path), pin, `${path}: current bytes are its pin after the last round`);
+  const successor = json("docs/design/receipts/r36-model-geometry.json");
+  assert.equal(successor.format, "r36-model-geometry/1");
+  const successors = new Map(successor.supersedesFiles.map(file => [file.path, file]));
+  assert.equal(successors.size, successor.supersedesFiles.length);
+  for (const [path, pin] of pins) {
+    const file = successors.get(path);
+    if (file) {
+      assert.deepEqual(file.old, pin, `${path}: successor predecessor`);
+      assert.notDeepEqual(file.new, pin, `${path}: successor changes bytes`);
+    }
+    assert.deepEqual(pinOf(path), file?.new ?? pin, `${path}: current bytes match the latest pin`);
+  }
   for (const e of sealed) assert.ok(pins.has(e.repoPath), `${e.repoPath} sealed before or added`);
   assert.deepEqual(p2.previousSealFiles.map((f) => f.path), sealed.map((e) => e.repoPath), "the last round pins every file of its previous seal");
   // Every recorded value change is the value at its pointer after its round: the current value, or the old value of

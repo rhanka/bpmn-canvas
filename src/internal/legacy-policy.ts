@@ -1,6 +1,6 @@
 import { annotationRole, applicationHost, roleLabel, type BusinessPolicy } from "./business-policy.js";
 import { readBusinessPolicy } from "./policy-admission.js";
-import { textWidth, wrapText } from "./textMetrics.js";
+import { measureApplication, textWidth, wrapText } from "./textMetrics.js";
 import { ProfileContractError } from "../profile/canonical.js";
 
 type Rec = Record<string, any>;
@@ -10,10 +10,8 @@ export function layoutPolicy(policy?: BusinessPolicy): Rec {
   return layout;
 }
 export function badgeSize(name: string, hostWidth: number, policy?: BusinessPolicy): { width: number; height: number } {
-  const a = layoutPolicy(policy).appBadge;
-  const wanted = textWidth(name, a.font, true, policy) + a.chrome;
-  const width = Math.min(Math.max(a.minWidth, hostWidth - 2 * a.margin), Math.max(a.minWidth, Math.ceil(wanted)));
-  const height = wanted <= width ? a.height : Math.max(a.height, Math.ceil(wrapText(name, a.font, width - a.chrome, true, policy).length * a.font * policy!.metrics.lineHeight + 8));
+  if (!policy) throw new ProfileContractError("profile-resource-missing");
+  const { width, height } = measureApplication(name, hostWidth, policy);
   return { width, height };
 }
 export function badgeBoxes(names: readonly string[], hostWidth: number, hostHeight: number, policy?: BusinessPolicy): Rec[] {
