@@ -89,7 +89,8 @@ export function parseProcesses(xml: string, policy?: BusinessPolicy): ParsedProc
     const { process, participant } = reference;
     const laneSets = kids(process, "laneSet");
     const lanes = laneSets.flatMap(set => kids(set, "lane"));
-    if (laneSets.length !== 1 || lanes.length !== 1 || process.getAttribute("isExecutable") === "true" ||
+    const executable = process.getAttribute("isExecutable")?.trim();
+    if (laneSets.length !== 1 || lanes.length !== 1 || executable === "true" || executable === "1" ||
         [...process.children].some(el => !["documentation", "extensionElements", "laneSet"].includes(local(el)))) continue;
     const [lane] = lanes;
     if (!lane || metadataText(lane, metadata.kindPath) !== metadata.reference || kids(lane, "flowNodeRef").length) continue;
@@ -189,6 +190,7 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
   const fallbackLane = Math.max(0, lanes.findIndex(lane => lane.kind !== "external"));
   const externalCall = (id: string): boolean => external !== -1 && laneMembers.get(id) === external && nodes.get(id)?.type === "call";
   const conns: LayoutConnection[] = [];
+  const triggerCalls = new Set<string>();
   const diagnostics: NonNullable<LayoutProcessInput["diagnostics"]> = [];
   const projectedApps = new Map<string, Map<string, string>>();
   const attachApp = (host: string, annotation: string): void => {
@@ -222,11 +224,12 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
         const label = metadata && metadataText(el, metadata.labelPath);
         const kind = metadata && direction === "None" ? "neutral"
           : docIds.has(s) || docIds.has(g) ? "document"
-          : metadata && direction === "One" && ((externalCall(s) && nodes.get(g)?.type === "start") ||
-              (nodes.get(s)?.type === "end" && externalCall(g))) ? "trigger"
+          : metadata && direction === "One" && ((nodes.get(s)?.type === "call" && nodes.get(g)?.type === "start") ||
+              (nodes.get(s)?.type === "end" && nodes.get(g)?.type === "call")) ? "trigger"
           : metadata && direction === "One" && ((externalCall(s) && nodes.get(g)?.type === "port-in") ||
               (nodes.get(s)?.type === "port-out" && externalCall(g))) ? "data" : undefined;
         if (kind) conns.push({ id, source: s, target: g, kind, ...(label === undefined ? {} : { label }) });
+        if (kind === "trigger") triggerCalls.add(nodes.get(s)?.type === "call" ? s : g);
       }
     } else if (t === "dataInputAssociation" || t === "dataOutputAssociation") {
       const owner = el.parentElement && ACTIVITY_TAGS.has(local(el.parentElement)) ? el.parentElement.getAttribute("id") : null;
@@ -275,7 +278,8 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
     const member = laneMembers.get(id);
     const li = metadata && external !== -1 && isPort(n) ? external : member ?? taskLane.get(id) ?? fallbackLane;
     lanes[li]?.nodes.push(n);
-    if (metadata && li === external && FLOW_TYPES.has(tOf(n)) && n.type !== "call") {
+    if (metadata && ((li === external && FLOW_TYPES.has(tOf(n)) && n.type !== "call") ||
+        (li !== external && triggerCalls.has(id)))) {
       diagnostics.push({ code: "reserved-lane", severity: "warn", id, laneId: lanes[li]?.id, ...(n.actor === undefined ? {} : { actor: n.actor }) });
     }
   }

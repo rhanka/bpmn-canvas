@@ -134,6 +134,15 @@ function labelBox(text: string, size: number, maxW: number, bold = false): [numb
 // --- sizes ------------------------------------------------------------------
 
 function badgeSize(name: string, hostW: number): [number, number] {
+  const { appBadge } = l;
+  if (!policy.classification.metadata && !l.reservedBands) {
+    const wanted = textWidth(name, appBadge.font, true) + appChrome;
+    const maxW = Math.max(appBadge.minWidth, hostW - 2 * appMargin);
+    const w = Math.trunc(Math.min(maxW, Math.max(appBadge.minWidth, Math.ceil(wanted))));
+    if (wanted <= w) return [w, appBadge.height];
+    const lines = wrapText(name, appBadge.font, w - appChrome, true).length;
+    return [w, Math.trunc(Math.max(appBadge.height, Math.ceil(lines * appBadge.font * policy.metrics.lineHeight + 8)))];
+  }
   const { width, height } = measureApplication(name, hostW, policy);
   return [Math.trunc(width), Math.trunc(height)];
 }
@@ -266,7 +275,7 @@ async function layoutProcess(
   }
   const flowSet = new Set(flowOrder);
   const allConns = (proc.connections ?? []).filter((c) => nodeOf.has(c.source) && nodeOf.has(c.target));
-  const flowKind = (c: LayoutConnection): boolean => (c.kind || "sequence") === "sequence" || c.kind === "trigger";
+  const flowKind = (c: LayoutConnection): boolean => (c.kind || "sequence") === "sequence" || (!!bands && c.kind === "trigger");
   const flow = allConns.filter((c) => flowKind(c) && flowSet.has(c.source) && flowSet.has(c.target));
   const other = allConns.filter((c) => !flowKind(c));
 
@@ -638,7 +647,7 @@ async function layoutProcess(
       edgeLabels.push(null);
       continue;
     }
-    if (c.kind === "neutral") {
+    if (bands && c.kind === "neutral") {
       const pts = neutralLink(s, t);
       edges.push(pts);
       const [w, h] = c.label ? labelBox(c.label, labelFont, 120) : [0, 0];
@@ -651,7 +660,7 @@ async function layoutProcess(
     const own = nodeOf.get(artN)!._task === actN;
     const col = rank.get(actN);
     const ptsFromArtifact = bands && col !== undefined && (referenceIds.has(artN) || externalIds.has(artN))
-      ? reservedLink(at(artN), at(actN), gapX(col), bands.attachmentInset, cy(at(artN)) > cy(at(actN)))
+      ? reservedLink(at(artN), at(actN), gapX(col), bands.attachmentInset, referenceIds.has(artN))
       : link(artN, actN, at(artN), at(actN), kind, apps, colX, colLeft, rank, own);
     let pts = ptsFromArtifact;
     if (!srcIsItem) pts = [...pts].reverse();
@@ -662,7 +671,7 @@ async function layoutProcess(
     kind: companion.kind, participantId: companion.participantId, processId: companion.processId, laneId: companion.laneId, name: companion.name,
   };
   return {
-    pool, lanes: laneBoxes, ...(lanes.some(lane => lane.id !== undefined) ? { laneIds: lanes.map(lane => lane.id) } : {}),
+    pool, lanes: laneBoxes, ...(bands && lanes.some(lane => lane.id !== undefined) ? { laneIds: lanes.map(lane => lane.id) } : {}),
     ...(companionIdentity && pmt && pmt_lane ? { companion: companionIdentity, pmt, pmt_lane } : {}),
     nodes, edges, edgeLabels, connections: [...flow, ...other], apps, labels,
   };
@@ -680,13 +689,13 @@ function neutralLink(source: Box, target: Box): Point[] {
   return [dock(source, dx, dy), dock(target, -dx, -dy)];
 }
 
-function reservedLink(artifact: Box, host: Box, gapX: number, inset: number, below: boolean): Point[] {
+function reservedLink(artifact: Box, host: Box, gapX: number, inset: number, reference: boolean): Point[] {
   const x = cx(artifact);
   const attach = host.x + Math.min(host.w, inset);
-  const a = below ? artifact.y : artifact.y + artifact.h;
-  const h = below ? host.y + host.h : host.y;
-  const from = a + (below ? -6 : 6);
-  const to = h + (below ? 6 : -6);
+  const a = reference ? artifact.y : artifact.y + artifact.h;
+  const h = reference ? host.y + host.h : host.y;
+  const from = a + (reference ? -6 : 6);
+  const to = h + (reference ? 6 : -6);
   return [[x, a], [x, from], [gapX, from], [gapX, to], [attach, to], [attach, h]];
 }
 

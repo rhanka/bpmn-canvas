@@ -93,6 +93,7 @@ export function layoutChanges(registry: El, participant: El, lay: ProcessLayout,
   for (const el of registry.getAll()) {
     if (el.waypoints && el.source && el.target) connByEnds.set(`${el.source.id}\u0000${el.target.id}\u0000${el.type}`, el);
   }
+  const routed = new Set<string>();
   lay.connections.forEach((c, i) => {
     const pts = lay.edges[i];
     if (!pts?.length) return;
@@ -106,6 +107,13 @@ export function layoutChanges(registry: El, participant: El, lay: ProcessLayout,
       return;
     }
     const forward = el.source?.id === c.source;
+    if (keyed) {
+      // A multi-source input association projects several links for one visible edge.
+      const source = forward ? c.source : c.target;
+      const target = forward ? c.target : c.source;
+      if (el.source?.id !== source || el.target?.id !== target || routed.has(el.id)) return;
+      routed.add(el.id);
+    }
     const moved = pts.map(([x, y]) => [x + dx, y + dy] as Point);
     changes.push({ element: el, waypoints: forward ? moved : [...moved].reverse() });
     const lb = lay.edgeLabels[i];

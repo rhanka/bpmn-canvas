@@ -1,12 +1,83 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { JSDOM } from "jsdom";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { layoutProcess, parseProcesses } from "../dist/layout/index.js";
 import { readBusinessPolicy } from "../dist/internal/policy-admission.js";
 import { cases, policy, xml } from "./fixtures/configured-layout/fixture.mjs";
 
 globalThis.DOMParser = new JSDOM().window.DOMParser;
+
+// SHA-256 of JSON.stringify(layoutProcess(...)) from the public API at dc99c7f5.
+const legacyBytes = {
+  trigger: "1397e9c7048b096445c0d8f16d9993f8512a981525fb732c68760ff894063bb0",
+  neutral: "064b1f585c4f3327ae925503fa1c1a7d76d742783a58be5b47e78d55d55fc463",
+};
+for (const [kind, expected] of Object.entries(legacyBytes)) {
+  test(`the unconfigured public API preserves main's ${kind} layout bytes`, async () => {
+    const legacyPolicy = unconfiguredPolicy();
+    const proc = {
+      lanes: [{ nodes: [{ type: "start", label: "LX-S" }, { type: "call", label: "LX-C" }] }],
+      connections: [{ source: "LX-C", target: "LX-S", kind, label: "LX-Edge" }],
+    };
+    const digest = async () => createHash("sha256").update(JSON.stringify(await layoutProcess(proc, {}, legacyPolicy))).digest("hex");
+    assert.equal(await digest(), expected);
+    Object.assign(proc.lanes[0], { id: "LX-L", kind: "external" });
+    assert.equal(await digest(), expected);
+  });
+}
+
+function unconfiguredPolicy() {
+  const legacyPolicy = structuredClone(policy);
+  delete legacyPolicy.classification.metadata;
+  delete legacyPolicy.presentation.layout.reservedBands;
+  return legacyPolicy;
+}
+
+test("the unconfigured public API preserves main's fractional badge height", async () => {
+  const legacyPolicy = unconfiguredPolicy();
+  legacyPolicy.presentation.layout.appBadge.height = 30.5;
+  const proc = { lanes: [{ nodes: [{ type: "task", label: "LX-T", application: "LX-A" }] }], connections: [] };
+  const layout = await layoutProcess(proc, {}, legacyPolicy);
+  assert.equal(createHash("sha256").update(JSON.stringify(layout)).digest("hex"),
+    "31e5ac4fff7df3ae0f570be5d7f3cffd0aae6919d10003d4f0e8b0c5dcf1bef8");
+});
+
+test("trigger classification follows directed endpoints outside the external lane", () => {
+  const moved = xml().replace("<flowNodeRef>LX-C2</flowNodeRef>", "")
+    .replace("<flowNodeRef>LX-T</flowNodeRef>", "<flowNodeRef>LX-T</flowNodeRef><flowNodeRef>LX-C2</flowNodeRef>");
+  const [{ proc }] = parseProcesses(moved, policy);
+  assert.ok(proc.lanes.find(lane => lane.id === "LX-z").nodes.some(node => node.label === "LX-C2"));
+  assert.equal(proc.connections.find(c => c.id === "LX-X1")?.kind, "trigger");
+  assert.equal(proc.connections.find(c => c.id === "LX-X3")?.kind, "neutral");
+  assert.ok(proc.diagnostics.some(d => d.code === "reserved-lane" && d.id === "LX-C2" && d.laneId === "LX-z"));
+});
+
+for (const value of ["true", "1"]) {
+  test(`an executable process (${value}) cannot become a reference companion`, () => {
+    const parsed = parseProcesses(xml().replace('isExecutable="false"', `isExecutable="${value}"`), policy);
+    assert.deepEqual(parsed.map(p => p.id), ["LX-Main", "LX-Other"]);
+    assert.equal(parsed[0].proc.companion, undefined);
+  });
+}
+
+test("reserved relations dock on the sides prescribed by each band", async () => {
+  const [{ proc }] = parseProcesses(xml(), policy);
+  const { connections, edges, nodes } = await layoutProcess(proc, {}, policy);
+  for (const [id, source, target, artifactFirst, reference] of [
+    ["LX-X4", "LX-I", "LX-C2", false, false],
+    ["LX-X5", "LX-O", "LX-C1", true, false],
+    ["LX-R1", "LX-D1", "LX-T", true, true],
+  ]) {
+    const [artifact, activity] = [nodes[source], nodes[target]];
+    const path = edges[connections.findIndex(c => c.id === id)];
+    assert.deepEqual(path[artifactFirst ? 0 : path.length - 1],
+      [artifact.x + Math.floor(artifact.w / 2), artifact.y + (reference ? 0 : artifact.h)], id);
+    assert.deepEqual(path[artifactFirst ? path.length - 1 : 0],
+      [activity.x + 5, activity.y + (reference ? activity.h : 0)], id);
+  }
+});
 
 test("configured parsing preserves storage identity and distinguishes relations by direction and owner", () => {
   const admitted = readBusinessPolicy(JSON.stringify(policy));
@@ -44,11 +115,23 @@ test("configured parsing preserves storage identity and distinguishes relations 
 const contains = (outer, inner) => outer.x <= inner.x && outer.y <= inner.y &&
   outer.x + outer.w >= inner.x + inner.w && outer.y + outer.h >= inner.y + inner.h;
 
+const layoutGolden = new URL("./fixtures/configured-layout/1/layout.json", import.meta.url);
+if (process.env.UPDATE_CONFIGURED_LAYOUT_GOLDENS === "1") {
+  test("regenerate the configured layout golden", async () => {
+    const output = {};
+    for (const [name, options] of Object.entries(cases)) {
+      const [{ proc }] = parseProcesses(xml(options), policy);
+      output[name] = await layoutProcess(proc, {}, policy);
+    }
+    writeFileSync(layoutGolden, JSON.stringify(output, null, 1) + "\n");
+  });
+}
+
 for (const [name, options] of Object.entries(cases)) {
   test(`configured layout matches the versioned ${name} geometry`, async () => {
     const [{ proc }] = parseProcesses(xml(options), policy);
     const layout = await layoutProcess(proc, {}, policy);
-    const expected = JSON.parse(readFileSync(new URL("./fixtures/configured-layout/1/layout.json", import.meta.url), "utf8"));
+    const expected = JSON.parse(readFileSync(layoutGolden, "utf8"));
     assert.deepEqual(layout, expected[name]);
     assert.deepEqual(await layoutProcess(structuredClone(proc), {}, policy), layout);
     if (options.companion !== false) {

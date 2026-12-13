@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { runInBrowser } from "./browser/harness.mjs";
@@ -17,16 +17,43 @@ function semantics(xml) {
 
 const domSerializer = new JSDOM().window.XMLSerializer;
 
+test("a multi-source input association keeps the route for its displayed source", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const name = "LX-Multiple";
+  const multi = diagram(cases.external)
+    .replace('<dataOutput id="LX-O"', '<dataInput id="LX-I2" name="LX-I2"/><dataOutput id="LX-O"')
+    .replace("</inputSet>", "<dataInputRefs>LX-I2</dataInputRefs></inputSet>")
+    .replace("<sourceRef>LX-I</sourceRef>", "<sourceRef>LX-I</sourceRef><sourceRef>LX-I2</sourceRef>")
+    .replace("</di:BPMNPlane>", '<di:BPMNShape id="LX-I2-DI" bpmnElement="LX-I2"><dc:Bounds x="230" y="180" width="120" height="65"/></di:BPMNShape></di:BPMNPlane>');
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: multi }, policy });
+  const [{ proc }] = parseProcesses(run.saved, policy);
+  assert.deepEqual(proc.connections.filter(c => c.id === "LX-AI").map(c => c.source), ["LX-I", "LX-I2"]);
+  assert.equal(run.repeated.changed, 0);
+  assert.deepEqual(run.first.skipped, []);
+  assert.equal(run.afterReopen.changed, 0);
+  const { x, y, w, h } = run.geometry.shapes["LX-I"];
+  assert.deepEqual(run.geometry.edges["LX-AI"][0], [x + Math.floor(w / 2), y + h]);
+});
+
 test("configured geometry applies by ID and survives undo and save/reopen", { timeout: 120000 }, async () => {
   const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
   const diagrams = Object.fromEntries(Object.entries(cases).map(([name, options]) => [name, diagram(options)]));
   const { result } = await runInBrowser(entry, "configured-layout", page => page.evaluate(() => window.configuredLayout()),
     { cases: Object.keys(cases), diagrams, policy });
-  const expected = JSON.parse(readFileSync(new URL("./fixtures/configured-layout/1/di.json", import.meta.url), "utf8"));
+  const golden = new URL("./fixtures/configured-layout/1/di.json", import.meta.url);
+  const update = process.env.UPDATE_CONFIGURED_LAYOUT_GOLDENS === "1";
+  const expected = update
+    ? Object.fromEntries(Object.entries(result).map(([name, run]) => [name, run.geometry]))
+    : JSON.parse(readFileSync(golden, "utf8"));
   assert.deepEqual(Object.keys(result), Object.keys(expected));
   for (const [name, run] of Object.entries(result)) {
     assert.ok(run.first.changed > 0, name);
     assert.deepEqual(run.first.skipped, [], name);
+    assert.ok(expected[name].labels?.["LX-S"], name);
+    assert.ok(expected[name].labels?.["LX-F1"], name);
+    assert.deepEqual(run.geometry.labels, expected[name].labels, name);
+    assert.deepEqual(run.reopened.labels, expected[name].labels, name);
     assert.deepEqual(run.geometry, expected[name], name);
     assert.equal(run.repeated.changed, 0, name);
     assert.equal(run.undone, run.before, name);
@@ -54,4 +81,5 @@ test("configured geometry applies by ID and survives undo and save/reopen", { ti
       assert.equal(owner("LX-X2"), "LX-Main");
     }
   }
+  if (update) writeFileSync(golden, JSON.stringify(expected, null, 1) + "\n");
 });

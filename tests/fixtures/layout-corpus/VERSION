@@ -2,7 +2,7 @@
  "format": 1,
  "casesSha256": "a2eec0781b785f94712af4d066e647a509ed104f20aa1ce14e2c8ce017527810",
  "expectedSha256": "663b25137382bdb11e4fc0c5a9e2620a224477bd8686a244b06d955e1cce50c0",
- "sourcesSha256": "823d3c6548ff3c7f9f2618ea5f23d04c92e46888959dc1753d29dc62dcb846df",
+ "sourcesSha256": "49ccaf7473a10a33b70e497f78aa7f4f93046de657ff67ebde351c03cc23d76a",
  "bpmn-auto-layout": "1.3.0",
  "bpmn-io": "0.1.0"
 }

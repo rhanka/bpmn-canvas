@@ -52,7 +52,7 @@ export function diagram(options) {
     "LX-V", "LX-E", "LX-I", "LX-O", "LX-OtherPool", "LX-Reference", "LX-D1", "LX-D2", "LX-App1", "LX-App2"];
   const edges = ["LX-F1", "LX-F2", "LX-F3", "LX-F4", "LX-F5", "LX-AI", "LX-AO", "LX-R1", "LX-R2", "LX-R3", "LX-R4",
     "LX-X1", "LX-X2", "LX-X3", "LX-X4", "LX-X5", "LX-X6", "LX-AppLink1", "LX-AppLink2"];
-  const source = xml(options);
+  const source = xml(options).replace('id="LX-F1" sourceRef=', 'id="LX-F1" name="LX-Flow" sourceRef=');
   const present = id => source.includes(`id="${id}"`);
   const di = shapes.filter(present).map((id, i) =>
     `<di:BPMNShape id="${id}-DI" bpmnElement="${id}" isHorizontal="true"><dc:Bounds x="${50 + i * 35}" y="${70 + i * 31}" width="120" height="65"/></di:BPMNShape>`)

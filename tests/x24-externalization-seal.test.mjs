@@ -956,6 +956,47 @@ const pinOf = (path) => {
   return { bytes: bytes.length, sha256: sha(bytes) };
 };
 
+function verifyR36(successor, pins) {
+  assert.equal(successor.format, "r36-model-geometry/1");
+  assert.equal(successor.baseCommit, "dc99c7f5");
+  // Base commit pins for files outside the historical seal chain.
+  const baseFiles = new Map([
+    ["tests/fixtures/layout-corpus/VERSION", {
+      bytes: 325, sha256: "90c9da33df6819204d0a595ecd616cc24487971ee08cd65a828ff9a3da6d93be",
+    }],
+    ["docs/design/profile-externalization-scope.json", {
+      bytes: 2536441, sha256: "c1a72347d969b82449ad164b637d7a866be9fb1714cb7ec45ce65fac08d1fc5e",
+    }],
+    ["docs/design/receipts/block-b2-p1-scope-successor.json", {
+      bytes: 1225, sha256: "f8fb5def78d43ed92d4a4438e4dd80555dfc9887a3c91c6740cd08abeb6ad117",
+    }],
+  ]);
+  const successors = new Map(successor.supersedesFiles.map(file => [file.path, file]));
+  assert.equal(successors.size, successor.supersedesFiles.length);
+  for (const path of baseFiles.keys()) assert.ok(successors.has(path), path);
+  for (const { path, old, new: current } of successors.values()) {
+    const base = pins.get(path) ?? baseFiles.get(path);
+    assert.ok(base, `${path}: known successor predecessor`);
+    assert.deepEqual(old, base, `${path}: successor predecessor`);
+    assert.notDeepEqual(current, base, `${path}: successor changes bytes`);
+    assert.deepEqual(pinOf(path), current, `${path}: current bytes match the successor`);
+  }
+  for (const [path, pin] of pins) {
+    if (!successors.has(path)) assert.deepEqual(pinOf(path), pin, `${path}: current bytes match the latest pin`);
+  }
+  const outputs = new Map([
+    ["tests/fixtures/configured-layout/1/layout.json", "tests/configured-layout.test.mjs"],
+    ["tests/fixtures/configured-layout/1/di.json", "tests/configured-layout.browser.test.mjs"],
+  ]);
+  for (const { path, verification, bytes, sha256 } of successor.configuredOutputs) {
+    assert.ok(outputs.has(path), `${path}: expected configured output`);
+    assert.equal(verification, outputs.get(path), `${path}: output verifier`);
+    assert.deepEqual(pinOf(path), { bytes, sha256 }, `${path}: configured output bytes`);
+    outputs.delete(path);
+  }
+  assert.equal(outputs.size, 0, "all configured outputs are pinned");
+}
+
 /** The value of a JSON file at a JSON pointer (~1 and ~0 unescaped), or undefined. */
 const valueAt = (path, pointer) => pointer.split("/").slice(1).map((k) => k.replace(/~1/g, "/").replace(/~0/g, "~")).reduce((node, key) => node?.[key], json(path));
 
@@ -1050,17 +1091,19 @@ test("x24 seal: the reseal receipts chain the seals and record every changed fil
     for (const f of r.addedFiles) pins.set(f.path, { bytes: f.bytes, sha256: f.sha256 });
   });
   const successor = json("docs/design/receipts/r36-model-geometry.json");
-  assert.equal(successor.format, "r36-model-geometry/1");
-  const successors = new Map(successor.supersedesFiles.map(file => [file.path, file]));
-  assert.equal(successors.size, successor.supersedesFiles.length);
-  for (const [path, pin] of pins) {
-    const file = successors.get(path);
-    if (file) {
-      assert.deepEqual(file.old, pin, `${path}: successor predecessor`);
-      assert.notDeepEqual(file.new, pin, `${path}: successor changes bytes`);
-    }
-    assert.deepEqual(pinOf(path), file?.new ?? pin, `${path}: current bytes match the latest pin`);
+  for (const [list, index, side] of [
+    ["supersedesFiles", 0, "old"],
+    ["supersedesFiles", 0, "new"],
+    ["configuredOutputs", 0],
+    ["configuredOutputs", 1],
+  ]) {
+    const edited = structuredClone(successor);
+    const entry = edited[list][index];
+    (side ? entry[side] : entry).sha256 = "0".repeat(64);
+    assert.throws(() => verifyR36(edited, pins),
+      error => error instanceof assert.AssertionError && error.message.includes(entry.path));
   }
+  verifyR36(successor, pins);
   for (const e of sealed) assert.ok(pins.has(e.repoPath), `${e.repoPath} sealed before or added`);
   assert.deepEqual(p2.previousSealFiles.map((f) => f.path), sealed.map((e) => e.repoPath), "the last round pins every file of its previous seal");
   // Every recorded value change is the value at its pointer after its round: the current value, or the old value of
