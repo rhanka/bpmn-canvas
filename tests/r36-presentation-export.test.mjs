@@ -8,7 +8,8 @@ import { layoutProcess, parseProcesses } from "../dist/layout/index.js";
 import { createModdle, parseDefinitions, export as exportDiagram } from "../dist/io/index.js";
 import { runInBrowser } from "./browser/harness.mjs";
 import { cases, diagram, policy } from "./fixtures/configured-layout/fixture.mjs";
-import { fixturePolicy } from "./helpers/injected-policy.mjs";
+import { fixtureOptions, fixturePolicy } from "./helpers/injected-policy.mjs";
+import { fixture, model } from "./helpers/semantic.mjs";
 
 const tokens = {
   docLinkArrow: "triangle-open", dataLinkArrow: true, dataLinkDash: "7 4",
@@ -61,13 +62,14 @@ test("drawio projects one page with a companion, grouped applications and five r
       style.startArrow, style.endArrow, style.endFill, style.dashed, style.dashPattern ?? ""];
   });
   const paint = {
-    flow: ["none", "block", "1", "0", ""], data: ["none", "open", "0", "1", "5 5"],
+    sequence: [undefined, undefined, undefined, undefined, ""],
+    trigger: ["none", "block", "1", "0", ""], data: ["none", "open", "0", "1", "5 5"],
     doc: ["none", "block", "0", "1", "1 2"], neutral: ["none", "none", "0", "1", "1 2"],
   };
   const expected = [
-    ["Start", "Choice", "", "flow"], ["Choice", "Step #1", "via choice", "flow"],
-    ["Step #1", "External call", "", "flow"], ["External call", "Step #2", "", "flow"],
-    ["Step #2", "End", "", "flow"], ["Return call", "Start", "", "flow"], ["End", "Notify", "", "flow"],
+    ["Start", "Choice", "", "sequence"], ["Choice", "Step #1", "via choice", "sequence"],
+    ["Step #1", "External call", "", "sequence"], ["External call", "Step #2", "", "sequence"],
+    ["Step #2", "End", "", "sequence"], ["Return call", "Start", "", "trigger"], ["End", "Notify", "", "trigger"],
     ["Shared record", "Step #1", "", "doc"], ["Shared record", "Step #2", "", "doc"],
     ["Shared record", "Step #1", "Stored neutral", "neutral"], ["Second record", "Step #1", "", "doc"],
     ["Return call", "Start", "", "neutral"], ["External call", "Step #1", "", "neutral"],
@@ -250,15 +252,19 @@ test("the empty canvas profile preserves configured export and layout", { timeou
   assert.deepEqual([digest(result.editor), digest(result.staticSvg)], Array(2).fill("f9449dc6bb12fad2e05dffc2fca575fc40b64e763504c994db97466c6381515e"));
 });
 
-test("a legacy annotated look applies runtime application casing in SVG, layout and export", { timeout: 120000 }, async () => {
+for (const mode of ["runtime", "selected look", "look with runtime override"]) test(`a legacy annotated look applies ${mode} application casing in SVG, layout and export`, { timeout: 120000 }, async () => {
   const legacy = structuredClone(fixturePolicy);
   assert.equal(legacy.classification.metadata, undefined);
   const prefix = "[LX-App]";
   legacy.classification.annotationRoles.find(rule => rule.role === "application").prefix = prefix;
-  const xml = singleTask.replace('width="120"', 'width="300"').replace("</process>", `<textAnnotation id="LX-App"><text>${prefix} MixedCase</text></textAnnotation>
+  const xml = singleTask.replace('width="120"', 'width="300"').replace("</process>", `<textAnnotation id="LX-App"><text>${prefix} Straße MixedCase</text></textAnnotation>
     <association id="LX-Link" sourceRef="LX-App" targetRef="LX-T"/></process>`)
     .replace("</di:BPMNPlane>", '<di:BPMNShape id="LX-App-DI" bpmnElement="LX-App"><dc:Bounds x="10" y="100" width="80" height="30"/></di:BPMNShape><di:BPMNEdge id="LX-Link-DI" bpmnElement="LX-Link" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"><d:waypoint x="40" y="100"/><d:waypoint x="40" y="70"/></di:BPMNEdge></di:BPMNPlane>');
-  const tokens = { appLabelCase: "upper" };
+  const selected = legacy.presentation.looks.find(value => value.alias === look);
+  if (mode !== "runtime") selected.tokens.appLabelCase = "upper";
+  const tokens = mode === "runtime" ? { appLabelCase: "upper" }
+    : mode === "look with runtime override" ? { appLabelCase: "none" } : undefined;
+  const expected = mode === "look with runtime override" ? "Straße MixedCase" : "STRASSE MIXEDCASE";
   const { result } = await runInBrowser(fileURLToPath(new URL("./browser/page-r36-presentation.mjs", import.meta.url)),
     "r36-legacy-casing", page => page.evaluate(() => window.renderTask()), { source: xml, policy: legacy, look, tokens });
   const svgLabel = svg => parser.parseFromString(svg, "image/svg+xml").querySelector('[data-element-id="LX-T"] .annotated-app text').textContent;
@@ -271,5 +277,96 @@ test("a legacy annotated look applies runtime application casing in SVG, layout 
   const host = cells.querySelector('mxCell[value="Step"]');
   const exported = cells.querySelector(`mxCell[parent="${host.id}"]`);
   assert.deepEqual([svgLabel(result.editor), svgLabel(result.staticSvg), task.application, exported.getAttribute("value")],
-    Array(4).fill("MIXEDCASE"));
+    Array(4).fill(expected));
+});
+
+const twoTasks = singleTask
+  .replace('<task id="LX-T" name="Step"/>', `<task id="LX-T" name="Step"><outgoing>LX-F</outgoing></task>
+    <task id="LX-U" name="Next"><incoming>LX-F</incoming></task>
+    <sequenceFlow id="LX-F" sourceRef="LX-T" targetRef="LX-U"/>`)
+  .replace("</di:BPMNPlane>", `<di:BPMNShape id="LX-U-DI" bpmnElement="LX-U"><dc:Bounds x="160" y="10" width="120" height="60"/></di:BPMNShape>
+    <di:BPMNEdge id="LX-F-DI" bpmnElement="LX-F" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"><d:waypoint x="130" y="40"/><d:waypoint x="160" y="40"/></di:BPMNEdge></di:BPMNPlane>`);
+
+for (const profile of [undefined, ""]) {
+  test(`M8: ordinary sequence flow retains main export bytes with profile ${JSON.stringify(profile)}`, async () => {
+    const options = { businessPolicy: policy, ...(profile === undefined ? {} : { profile }) };
+    const { rootElement } = await parseDefinitions(twoTasks, options);
+    const bytes = await exportDiagram(rootElement, "drawio", options);
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), "cb14ed42f5292f143eac1202a63c93259d8b2a87f3710603a911eeba22ff749f");
+  });
+}
+
+test("configured export preserves the lane names and placement of the C3 golden", async () => {
+  const { definitions } = await model("C3");
+  const businessPolicy = { ...fixturePolicy, classification: { ...fixturePolicy.classification, metadata: policy.classification.metadata } };
+  const bytes = await exportDiagram(definitions, "drawio", {
+    ...fixtureOptions, businessPolicy, host: "test-host", drawio: { agent: "test-agent" },
+  });
+  assert.equal(new TextDecoder().decode(bytes), fixture("C3", "expected.drawio"));
+});
+
+const singleApp = singleTask.replace("</process>", `<textAnnotation id="LX-App"><text>[LX-A] mixedCase</text></textAnnotation>
+  <association id="LX-Link" sourceRef="LX-App" targetRef="LX-T"/></process>`)
+  .replace("</di:BPMNPlane>", '<di:BPMNShape id="LX-App-DI" bpmnElement="LX-App"><dc:Bounds x="15" y="58" width="90" height="22"/></di:BPMNShape></di:BPMNPlane>');
+
+test("configured export preserves an existing single application badge with stored geometry", async () => {
+  const options = { businessPolicy: policy };
+  const { rootElement } = await parseDefinitions(singleApp, options);
+  const bytes = await exportDiagram(rootElement, "drawio", options);
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), "291e18059f24d226f9e9949560468febaac830549d395202cf8228b98e59ec91");
+});
+
+test("configured export preserves plain data associations and application anchors", async () => {
+  const xml = fixture("C4")
+    .replace(/<bpmn:textAnnotation id="Doc_Guide"[\s\S]*?<\/bpmn:textAnnotation>/, "")
+    .replace(/<bpmn:association id="DocLink_[\s\S]*?<\/bpmn:association>/g, "")
+    .replace(/<bpmndi:BPMN(?:Shape|Edge)\b[^>]*bpmnElement="(?:Doc_Guide|DocLink_[^"]+)"[\s\S]*?<\/bpmndi:BPMN(?:Shape|Edge)>/g, "");
+  const businessPolicy = { ...fixturePolicy, classification: { ...fixturePolicy.classification, metadata: policy.classification.metadata } };
+  const options = { ...fixtureOptions, businessPolicy };
+  const { rootElement } = await parseDefinitions(xml, options);
+  const bytes = await exportDiagram(rootElement, "drawio", options);
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), "143250ad2378ae512d6435b5e9dad47767786fb7bc91b797bccd8d799b7670cc");
+});
+
+for (const profile of [" ", "LX-Unknown"]) {
+  test(`formatted export and standalone layout preserve bytes for profile ${JSON.stringify(profile)}`, async () => {
+    const options = { businessPolicy: policy, profile };
+    const upstream = { businessPolicy: policy, profile: "" };
+    const { rootElement } = await parseDefinitions(singleTask, options);
+    const parsed = parseProcesses(singleTask, policy, upstream);
+    const results = await Promise.allSettled([
+      exportDiagram(rootElement, "drawio", options),
+      exportDiagram(rootElement, "sparx", options),
+      Promise.resolve().then(() => parseProcesses(singleTask, policy, options)),
+      Promise.resolve().then(() => layoutProcess(parsed[0].proc, options, policy)),
+    ]);
+    assert.deepEqual(results.map(result => result.status === "fulfilled" ? result.value : result.reason.code), [
+      await exportDiagram(rootElement, "drawio", upstream),
+      await exportDiagram(rootElement, "sparx", upstream),
+      parsed,
+      await layoutProcess(parsed[0].proc, upstream, policy),
+    ]);
+  });
+}
+
+test("formatted export preserves accepted sequence flow endpoints", async () => {
+  const xml = twoTasks.replace('<task id="LX-T"', '<endEvent id="LX-T"').replace('</task>', '</endEvent>')
+    .replace('<task id="LX-U"', '<startEvent id="LX-U"').replace('</task>', '</startEvent>');
+  const options = { businessPolicy: policy };
+  const { rootElement } = await parseDefinitions(xml, options);
+  const bytes = await exportDiagram(rootElement, "drawio", options);
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), "ecffab9db6215d27d2e69dab6cada1f7c030ab8b178d8017df49ddd77213e909");
+});
+
+test("a legacy selected weight controls application badge sizing in layout", async () => {
+  const legacy = structuredClone(fixturePolicy);
+  legacy.classification.annotationRoles.find(rule => rule.role === "application").prefix = "[LX-A]";
+  legacy.presentation.looks.find(value => value.alias === look).tokens.appLabelWeight = 300;
+  const xml = singleApp.replace("mixedCase", "WideApplicationLabel");
+  const [{ proc }] = parseProcesses(xml, legacy, { profile: look });
+  const [light, bold] = await Promise.all([
+    layoutProcess(proc, { profile: look }, legacy),
+    layoutProcess(proc, { profile: look, tokens: { appLabelWeight: 700 } }, legacy),
+  ]);
+  assert.ok(light.apps["LX-T"].w < bold.apps["LX-T"].w);
 });

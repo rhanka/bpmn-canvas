@@ -66,7 +66,9 @@ export const ARTIFACT_TYPES = new Set([
 export function createLayout(input?: BusinessPolicy, tokens?: ApplicationTokens) {
   const policy = input ?? (() => { throw new Error("profile-resource-missing"); })();
   const l = layoutPolicy(policy);
-  const { bold: applicationBold } = applicationPresentation(tokens ?? resolveApplicationTokens(policy));
+  const applicationTokens = tokens ?? resolveApplicationTokens(policy);
+  const { bold: applicationBold } = applicationPresentation(applicationTokens);
+  const fitApplicationLines = applicationTokens?.appLabelCase !== undefined || applicationTokens?.appLabelWeight !== undefined;
   const textWidth = (text: string, size: number, bold = false): number => measureWidth(text, size, bold, policy);
   const wrapText = (text: string, size: number, width: number, bold = false): string[] => wrapMeasured(text, size, width, bold, policy);
 const poolHeader = l.poolHeader;
@@ -136,7 +138,7 @@ function labelBox(text: string, size: number, maxW: number, bold = false): [numb
 
 function badgeSize(name: string, hostW: number): [number, number] {
   const { appBadge } = l;
-  if (!policy.classification.metadata && !l.reservedBands) {
+  if (!policy.classification.metadata && !l.reservedBands && !fitApplicationLines) {
     const wanted = textWidth(name, appBadge.font, true) + appChrome;
     const maxW = Math.max(appBadge.minWidth, hostW - 2 * appMargin);
     const w = Math.trunc(Math.min(maxW, Math.max(appBadge.minWidth, Math.ceil(wanted))));
@@ -144,7 +146,7 @@ function badgeSize(name: string, hostW: number): [number, number] {
     const lines = wrapText(name, appBadge.font, w - appChrome, true).length;
     return [w, Math.trunc(Math.max(appBadge.height, Math.ceil(lines * appBadge.font * policy.metrics.lineHeight + 8)))];
   }
-  const { width, height } = measureApplication(name, hostW, policy, applicationBold);
+  const { width, height } = measureApplication(name, hostW, policy, applicationBold, fitApplicationLines);
   return [Math.trunc(width), Math.trunc(height)];
 }
 

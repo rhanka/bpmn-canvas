@@ -13,7 +13,6 @@ import type { RefBox, RefNode, RefPage, RefPoint } from "./reference-model.js";
 function writer(policy?: BusinessPolicy) {
   const styles = policy?.presentation?.exportStyles?.drawio;
   if (!styles) throw new ProfileContractError("profile-resource-missing");
-const configured = !!policy?.classification?.metadata;
 const poolStyle = styles.pool;
 const laneStyle = styles.lane;
 const startStyle = styles.start;
@@ -44,7 +43,7 @@ function nodeStyle(n: RefNode): string {
     case "document": return docStyle;
     default:
       if (ITEM_TYPES.has(n.type)) {
-        if (configured && n.type.startsWith("object-")) return itemStyle;
+        if (n.configuredItem && n.type.startsWith("object-")) return itemStyle;
         const out = n.type === "object-out" || n.type === "port-out";
         return `${itemStyle}bpmnTransferType=${out ? "output" : "input"};`;
       }
@@ -70,7 +69,7 @@ function sideAnchor(p: RefPoint, toward: RefPoint, box: Rect): [number, number] 
   return [fx, dy > 0 ? 1 : 0];
 }
 
-function edgeStyle(points: readonly RefPoint[], src: Rect, tgt: Rect, kind: RefPage["connections"][number]["kind"]): string {
+function edgeStyle(points: readonly RefPoint[], src: Rect, tgt: Rect, kind: RefPage["connections"][number]["kind"], configured: boolean): string {
   const [ex, ey] = sideAnchor(points[0]!, points[1]!, src);
   const [nx, ny] = sideAnchor(points[points.length - 1]!, points[points.length - 2]!, tgt);
   const flow = kind === "sequence" || kind === "trigger";
@@ -114,15 +113,15 @@ function buildPage(page: RefPage, pages: readonly RefPage[]): XmlNode {
   const px = pool.x;
   const py = pool.y;
   const poolCell = vertex("1", page.name, poolStyle, px, py, poolW, poolH);
-  const laneCell = new Map<string, readonly [string, number, number]>();
+  const laneCell = new Map<string | number, readonly [string, number, number]>();
   if (page.companion) {
     const { pool: other, name, lane } = page.companion;
     const cell = vertex("1", name, poolStyle, other.x, other.y, other.w + dx, other.h + dy);
     const lx = lane.box.x - other.x, ly = lane.box.y - other.y + dy;
-    laneCell.set(lane.id, [vertex(cell, lane.name, laneStyle, lx, ly, lane.box.w + dx, lane.box.h), other.x + lx, other.y + ly]);
+    laneCell.set(page.lanes.length, [vertex(cell, lane.name, laneStyle, lx, ly, lane.box.w + dx, lane.box.h), other.x + lx, other.y + ly]);
   }
   for (const lane of page.lanes) {
-    const key = configured ? lane.id : lane.name;
+    const key = lane.name;
     if (laneCell.has(key)) continue;
     const lx = poolHeaderW;
     const ly = lane.box.y - py + dy;
@@ -136,9 +135,8 @@ function buildPage(page: RefPage, pages: readonly RefPage[]): XmlNode {
     const n = page.nodes.get(id)!;
     const x = n.box.x + dx;
     const y = n.box.y + dy;
-    const key = n.laneIndex === undefined ? undefined : configured
-      ? (page.lanes[n.laneIndex] ?? page.companion?.lane)?.id
-      : n.laneName || `Lane ${n.laneIndex + 1}`;
+    const key = n.laneIndex === undefined ? undefined : n.laneIndex === page.lanes.length && page.companion
+      ? n.laneIndex : n.laneName || `Lane ${n.laneIndex + 1}`;
     const host = key === undefined ? undefined : laneCell.get(key);
     const [parent, ox, oy] = host ?? [poolCell, px, py];
     let style = nodeStyle(n) + labelStyle(n);
@@ -146,7 +144,7 @@ function buildPage(page: RefPage, pages: readonly RefPage[]): XmlNode {
     cellOf.set(id, vertex(parent, n.label, style, x - ox, y - oy, n.box.w, n.box.h, processPageHref(n, page, pages)));
     absBox.set(id, [x, y, n.box.w, n.box.h]);
     const app = page.applicationsByHost.get(id);
-    if (app && (configured || n.application)) {
+    if (app && n.application) {
       const a = app.box;
       appCell.set(id, vertex(cellOf.get(id)!, String(n.application), appStyle, a.x - n.box.x, a.y - n.box.y, a.w, a.h));
       appBox.set(id, [a.x + dx, a.y + dy, a.w, a.h]);
@@ -155,11 +153,14 @@ function buildPage(page: RefPage, pages: readonly RefPage[]): XmlNode {
   for (const conn of page.connections) {
     if (conn.points.length < 2 || !cellOf.has(conn.source) || !cellOf.has(conn.target)) continue;
     const points = conn.points.map(([x, y]) => [x + dx, y + dy] as const);
+    const data = conn.kind === "data";
+    const configured = !!(conn.configuredStyle ||
+      (data && (page.nodes.get(conn.source)?.configuredItem || page.nodes.get(conn.target)?.configuredItem)));
     const end = (id: string): readonly [string, Rect] =>
-      !configured && conn.kind === "data" && appCell.has(id) ? [appCell.get(id)!, appBox.get(id)!] : [cellOf.get(id)!, absBox.get(id)!];
+      !configured && data && appCell.has(id) ? [appCell.get(id)!, appBox.get(id)!] : [cellOf.get(id)!, absBox.get(id)!];
     const [sCell, sBox] = end(conn.source);
     const [tCell, tBox] = end(conn.target);
-    edge(sCell, tCell, conn.label || "", edgeStyle(points, sBox, tBox, conn.kind), points);
+    edge(sCell, tCell, conn.label || "", edgeStyle(points, sBox, tBox, conn.kind, configured), points);
   }
   return xmlNode("diagram", { id: `diagram-${page.index}`, name: page.name }, [
     xmlNode("mxGraphModel", {

@@ -14,12 +14,14 @@ export interface RefNode {
   readonly id: string; type: string; readonly subtype?: "AND" | "OR"; readonly label: string;
   readonly box: RefBox; readonly labelBox?: RefBox; laneIndex?: number; laneName?: string;
   application?: string; task?: string; dir?: "in" | "out" | "doc"; readonly calledProcess?: string;
+  configuredItem?: boolean;
   readonly semanticOrder: number;
 }
 export interface RefConnection {
   readonly id: string; readonly source: string; readonly target: string;
   readonly kind: "sequence" | "data" | "document" | "trigger" | "neutral"; readonly label: string; readonly points: readonly RefPoint[];
   readonly semanticOrder: number;
+  readonly configuredStyle?: boolean;
 }
 type RefLane = { readonly id: string; readonly name: string; readonly box: RefBox };
 type ReferenceCompanion = { participant: E; lane: E; laneSet: E };
@@ -295,13 +297,17 @@ export function readReferencePages(definitions: BpmnDefinitions, policy?: Busine
     consumed.consume(part, "processRef");
   }
   if (!processes.length) throw new IoError("no-pages", "No root process");
-  const typography = applicationPresentation(resolveApplicationTokens(policy, options));
+  const tokens = resolveApplicationTokens(policy, options);
+  const typography = {
+    ...applicationPresentation(tokens),
+    fit: tokens?.appLabelCase !== undefined || tokens?.appLabelWeight !== undefined,
+  };
   const pages = processes.filter(process => !companions.has(process)).map((process, index) =>
     readPage(definitions, process, index, participants.get(process), byId, consumed, policy, !!metadata, typography));
   consumed.assertComplete(definitions);
   return pages;
 }
-function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwner | undefined, byId: Map<string, E>, consumed: ProjectionConsumption, policy: BusinessPolicy | undefined, configured: boolean, { casing, bold }: ReturnType<typeof applicationPresentation>): RefPage {
+function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwner | undefined, byId: Map<string, E>, consumed: ProjectionConsumption, policy: BusinessPolicy | undefined, configured: boolean, { casing, bold, fit }: ReturnType<typeof applicationPresentation> & { fit: boolean }): RefPage {
   const metadata = configured ? policy!.classification.metadata : undefined;
   if (metadata) consumed.metadata(process, metadata.kindPath);
   consumed.consume(process, "flowElements", "artifacts", "laneSets");
@@ -383,7 +389,7 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
     }
     let li = artifact(e) ? laneEls.indexOf(facts?.lane) : laneOf.get(e);
     if (metadata && type === "document" && companion) li = lanes.length;
-    else if (metadata && (type === "port-in" || type === "port-out") && externalLane >= 0) li = externalLane;
+    else if (metadata && (type === "port-in" || type === "port-out") && li === -1 && externalLane >= 0) li = externalLane;
     if (!metadata && artifact(e) && (li === undefined || li < 0)) fail("missing-semantics", e, "Artifact lane is required");
     let target = facts?.process;
     if (k === "CallActivity" && e.calledElement !== undefined) {
@@ -391,6 +397,7 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
       if (!target) fail("invalid-semantics", e, "calledElement must identify a root Process");
     }
     const n: RefNode = { id: e.id, type, label, box, semanticOrder: rank.get(e)!, ...(k.endsWith("Gateway") ? { subtype: k === "ParallelGateway" ? "AND" : "OR" } : {}), ...(target ? { calledProcess: target.id } : {}), ...(shape?.label?.bounds ? { labelBox: boxOf(shape.label, e) } : {}) };
+    if (metadata && ITEM_TYPES.has(type) && !laneEls.includes(facts?.lane)) n.configuredItem = true;
     if (li !== undefined && li >= 0) { n.laneIndex = li; n.laneName = (lanes[li] ?? companion?.lane)?.name ?? ""; }
     nodes.set(e.id, n);
   }
@@ -431,8 +438,7 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
       }
     }
     if (k === "SequenceFlow") {
-      if (!semantic.includes(s) || !semantic.includes(t) || !list(s, "outgoing").includes(a) || !list(t, "incoming").includes(a) ||
-          (metadata && (kind(s) === "EndEvent" || kind(t) === "StartEvent"))) fail("invalid-semantics", a, "Flow endpoints and incoming/outgoing must agree");
+      if (!semantic.includes(s) || !semantic.includes(t) || !list(s, "outgoing").includes(a) || !list(t, "incoming").includes(a)) fail("invalid-semantics", a, "Flow endpoints and incoming/outgoing must agree");
     }
     const stored = edges.get(a) ?? [];
     if (metadata && stored.some(edge =>
@@ -443,15 +449,11 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
     if (k === "Association" && (annotationBoxes.has(s?.id) || annotationBoxes.has(t?.id))) {
       const ann = annotationBoxes.has(s?.id) ? s : t, host = ann === s ? t : s;
       if (!host || (metadata && !nodes.has(host.id)) || !applicationHost(host, policy)) fail(UNHOSTED_ANNOTATION, ann, "Application needs an activity");
-      if (!metadata && (usedAnnotations.has(ann.id) || applicationsByHost.has(host.id))) fail("unsupported-element", a, "Multiple application attachments are not exported");
-      if (metadata) {
-        const group = appSources.get(host.id) ?? new Set<string>();
-        group.add(ann.id);
-        appSources.set(host.id, group);
-        usedAnnotations.add(ann.id);
-        continue;
-      }
-      usedAnnotations.add(ann.id); if (!applicationsByHost.has(host.id)) { applicationsByHost.set(host.id, annotationBoxes.get(ann.id)!); nodes.get(host.id)!.application = annotationBoxes.get(ann.id)!.text; }
+      if (!metadata && (usedAnnotations.has(ann.id) || appSources.has(host.id))) fail("unsupported-element", a, "Multiple application attachments are not exported");
+      const group = appSources.get(host.id) ?? new Set<string>();
+      group.add(ann.id);
+      appSources.set(host.id, group);
+      usedAnnotations.add(ann.id);
       continue;
     }
     if (!nodes.has(s?.id) || !nodes.has(t?.id)) fail("missing-endpoint", a, "Relation endpoint is not exported");
@@ -469,13 +471,21 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
       if (![p.x, p.y].every((n) => typeof n === "number" && Number.isFinite(n))) fail("invalid-geometry", a, "Invalid waypoints");
       return [p.x, p.y] as const;
     });
-    connections.push({ id: a.id, source: s.id, target: t.id, kind: ck, label: ck === "sequence" ? a.name ?? "" : label ?? factsOf(a, policy)?.label ?? "", points, semanticOrder: rank.get(a)! });
+    const configuredStyle = !!metadata && k === "Association";
+    connections.push({ id: a.id, source: s.id, target: t.id, kind: ck, label: ck === "sequence" ? a.name ?? "" : label ?? factsOf(a, policy)?.label ?? "", points, semanticOrder: rank.get(a)!,
+      ...(configuredStyle ? { configuredStyle } : {}) });
   }
   for (const id of annotationBoxes.keys()) if (!usedAnnotations.has(id)) fail(UNHOSTED_ANNOTATION, byId.get(id)!, "Application is not attached");
   for (const [host, group] of appSources) {
     const n = nodes.get(host)!;
+    if (group.size === 1 && !fit) {
+      const app = annotationBoxes.get(group.values().next().value!)!;
+      n.application = app.text;
+      applicationsByHost.set(host, app);
+      continue;
+    }
     const text = [...annotationBoxes].filter(([id]) => group.has(id)).map(([, app]) => app.text).join("\n");
-    const { width: w, height: h, lines } = measureApplication(text, n.box.w, policy!, bold);
+    const { width: w, height: h, lines } = measureApplication(text, n.box.w, policy!, bold, fit);
     n.application = lines.join("\n");
     applicationsByHost.set(host, { text: n.application, box: { x: n.box.x + (n.box.w - w) / 2,
       y: n.box.y + n.box.h - policy!.presentation.layout!.appBadge.overlap, w, h } });
@@ -489,7 +499,10 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
     const roles = new Set(incident.filter((c) => c.kind === "data").map(role));
     if (kind(e) === "DataObjectReference") {
       const direction = facts?.direction ?? (roles.size === 1 ? [...roles][0] : undefined);
-      if (!direction && !metadata) fail("missing-semantics", e, "Ambiguous or unlinked item requires direction");
+      if (!direction) {
+        if (!metadata) fail("missing-semantics", e, "Ambiguous or unlinked item requires direction");
+        n.configuredItem = true;
+      }
       n.type = direction === "in" ? "object-in" : "object-out";
     }
     const primary = facts?.primary;
