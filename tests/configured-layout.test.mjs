@@ -62,6 +62,14 @@ for (const value of ["true", "1"]) {
   });
 }
 
+test("a reference process with a child lane cannot become a companion", () => {
+  const nested = xml().replace("</lane></laneSet></process>",
+    '<childLaneSet id="LX-ChildLanes"><lane id="LX-Child"/></childLaneSet></lane></laneSet></process>');
+  const parsed = parseProcesses(nested, policy);
+  assert.equal(parsed[0].proc.companion, undefined);
+  assert.deepEqual(parsed.map(p => p.id), ["LX-Main", "LX-Other"]);
+});
+
 test("reserved relations dock on the sides prescribed by each band", async () => {
   const [{ proc }] = parseProcesses(xml(), policy);
   const { connections, edges, nodes } = await layoutProcess(proc, {}, policy);

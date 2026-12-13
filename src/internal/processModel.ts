@@ -59,6 +59,10 @@ export type ParsedProcess = { id: string; proc: LayoutProcessInput };
 
 /** Every process of a BPMN XML, parsed like the agent's bpmn_xml_to_process_list. */
 export function parseProcesses(xml: string, policy?: BusinessPolicy): ParsedProcess[] {
+  return parseProcessesForCollaboration(xml, policy);
+}
+
+export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string): ParsedProcess[] {
   if (typeof DOMParser === "undefined") throw new Error("parseProcesses needs a DOM (DOMParser)");
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   const roots = [...doc.documentElement.children];
@@ -76,6 +80,7 @@ export function parseProcesses(xml: string, policy?: BusinessPolicy): ParsedProc
   const companions = new Map<Element, LayoutCompanion>();
   const paired = new Set<Element>();
   for (const collaboration of collaborations) {
+    if (collaborationId !== undefined && idOf(collaboration) !== collaborationId) continue;
     const pools = kids(collaboration, "participant").flatMap(participant => {
       const process = byId.get(participant.getAttribute("processRef") ?? "");
       if (!process) return [];
@@ -93,14 +98,15 @@ export function parseProcesses(xml: string, policy?: BusinessPolicy): ParsedProc
     if (laneSets.length !== 1 || lanes.length !== 1 || executable === "true" || executable === "1" ||
         [...process.children].some(el => !["documentation", "extensionElements", "laneSet"].includes(local(el)))) continue;
     const [lane] = lanes;
-    if (!lane || metadataText(lane, metadata.kindPath) !== metadata.reference || kids(lane, "flowNodeRef").length) continue;
+    if (!lane || metadataText(lane, metadata.kindPath) !== metadata.reference ||
+        kids(lane, "flowNodeRef").length || kids(lane, "childLaneSet").length) continue;
     companions.set(main.process, {
       kind: "reference", participantId: idOf(participant), processId: idOf(process), laneId: idOf(lane),
       name: participant.getAttribute("name") ?? "", nodes: [],
     });
     paired.add(process);
   }
-  return processes.filter(p => !paired.has(p)).map(p => {
+  return processes.filter(p => !paired.has(p) && (collaborationId === undefined || participants.has(p))).map(p => {
     const participant = participants.get(p);
     const artifacts = participant?.parentElement ? [...participant.parentElement.children].filter(
       el => local(el) === "textAnnotation" || local(el) === "association",

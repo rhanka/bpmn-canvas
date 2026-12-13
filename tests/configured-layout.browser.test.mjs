@@ -36,6 +36,20 @@ test("a multi-source input association keeps the route for its displayed source"
   assert.deepEqual(run.geometry.edges["LX-AI"][0], [x + Math.floor(w / 2), y + h]);
 });
 
+test("a second collaboration sharing a process does not suppress the displayed pool", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const name = "LX-Shared";
+  const shared = diagram(cases.references).replace("</collaboration>",
+    '</collaboration><collaboration id="LX-Alternate"><participant id="LX-AlternatePool" processRef="LX-Main"/></collaboration>');
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: shared }, policy });
+  assert.ok(run.first.changed > 0, JSON.stringify(run.first));
+  assert.deepEqual(run.first.skipped, []);
+  const golden = new URL("./fixtures/configured-layout/1/di.json", import.meta.url);
+  assert.deepEqual(run.geometry, JSON.parse(readFileSync(golden, "utf8")).references);
+  assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
+});
+
 test("configured geometry applies by ID and survives undo and save/reopen", { timeout: 120000 }, async () => {
   const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
   const diagrams = Object.fromEntries(Object.entries(cases).map(([name, options]) => [name, diagram(options)]));

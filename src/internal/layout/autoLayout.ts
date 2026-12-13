@@ -11,7 +11,7 @@ import { getMid } from "diagram-js/lib/layout/LayoutUtil.js";
 
 import type { BpmnCanvasLayoutService } from "../contracts.js";
 import { hasApplicationRole } from "../annotations.js";
-import { parseProcesses } from "../processModel.js";
+import { parseProcessesForCollaboration } from "../processModel.js";
 import { boundaryChanges } from "./boundary.js";
 import { layoutProcess, type Box, type LayoutProcessInput, type Point, type ProcessLayout } from "../swimlaneLayout.js";
 
@@ -123,8 +123,8 @@ export function layoutChanges(registry: El, participant: El, lay: ProcessLayout,
 }
 
 /** Layout input of every participant's process, read from the diagram XML. */
-export function processesByParticipant(xml: string, registry: El, policy?: BusinessPolicy): Array<{ participant: El; proc: LayoutProcessInput }> {
-  const parsed = new Map(parseProcesses(xml, policy).map((p) => [p.id, p.proc]));
+export function processesByParticipant(xml: string, registry: El, policy?: BusinessPolicy, collaborationId?: string): Array<{ participant: El; proc: LayoutProcessInput }> {
+  const parsed = new Map(parseProcessesForCollaboration(xml, policy, collaborationId).map((p) => [p.id, p.proc]));
   return registry
     .getAll()
     .filter((e: El) => e.type === "bpmn:Participant" && e.businessObject?.processRef)
@@ -303,7 +303,9 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
 
     const changes: LayoutChange[] = [];
     const missing: string[] = [];
-    for (const { participant, proc } of processesByParticipant(xml, this.registry, this.businessPolicy)) {
+    const activeRoot = this.businessPolicy?.classification.metadata ? this.bpmnjs.get("canvas").getRootElement() : undefined;
+    const collaborationId = activeRoot?.type === "bpmn:Collaboration" ? activeRoot.businessObject.id : undefined;
+    for (const { participant, proc } of processesByParticipant(xml, this.registry, this.businessPolicy, collaborationId)) {
       const lay = await layoutProcess(proc, {}, this.businessPolicy);
       if (!alive()) throw abortError();
       changes.push(...layoutChanges(this.registry, participant, lay, missing, this.businessPolicy));
