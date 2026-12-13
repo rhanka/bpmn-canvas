@@ -20,7 +20,7 @@ import { layoutProcess, type Box, type LayoutProcessInput, type Point, type Proc
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type El = any;
 
-export type LayoutChange = { element: El; bounds?: Box; waypoints?: Point[] };
+export type LayoutChange = { element: El; bounds?: Box; waypoints?: Point[]; reverseAssociation?: boolean };
 
 const COMMAND = "bpmnCanvas.autoLayout";
 const ADD_OWNER = "bpmnCanvas.addLayoutOwner";
@@ -117,7 +117,11 @@ export function layoutChanges(registry: El, participant: El, lay: ProcessLayout,
       routed.add(el.id);
     }
     const moved = pts.map(([x, y]) => [x + dx, y + dy] as Point);
-    changes.push({ element: el, waypoints: forward ? moved : [...moved].reverse() });
+    // Projection can normalize an association that was opened without the import hook.
+    const reverseAssociation = !forward && !!policy?.classification.metadata?.normalization &&
+      c.kind === "document" && el.type === "bpmn:Association" && el.businessObject.associationDirection === "One" &&
+      el.businessObject.sourceRef?.id === c.target && el.businessObject.targetRef?.id === c.source;
+    changes.push({ element: el, waypoints: forward || reverseAssociation ? moved : [...moved].reverse(), reverseAssociation });
     const lb = lay.edgeLabels[i];
     if (lb && el.label) changes.push({ element: el.label, bounds: move(lb) });
   });
@@ -166,7 +170,7 @@ type Context = { prepare?: () => void; changes: LayoutChange[]; reroute?: El[]; 
  * the modeler's own layouter, so undo restores the DI exactly.
  */
 export class AutoLayoutHandler {
-  static $inject = ["moddle", "layouter", "connectionDocking", "graphicsFactory", "elementRegistry"];
+  static $inject = ["moddle", "layouter", "connectionDocking", "graphicsFactory", "elementRegistry", "bpmnjs"];
 
   private moddle: El;
   private layouter: El;
@@ -174,7 +178,7 @@ export class AutoLayoutHandler {
   private graphics: El;
   private registry: El;
 
-  constructor(moddle: El, layouter: El, connectionDocking: El, graphicsFactory: El, elementRegistry: El) {
+  constructor(moddle: El, layouter: El, connectionDocking: El, graphicsFactory: El, elementRegistry: El, private bpmnjs: El) {
     this.moddle = moddle;
     this.layouter = layouter;
     this.docking = connectionDocking;
@@ -212,6 +216,24 @@ export class AutoLayoutHandler {
     di.set("waypoint", pts.map(({ x, y }) => this.moddle.create("dc:Point", { x, y })));
   }
 
+  private reverseAssociation(el: El): void {
+    const association = el.businessObject;
+    const activeDi = getDi(el);
+    [el.source, el.target] = [el.target, el.source];
+    association.set("sourceRef", el.source.businessObject);
+    association.set("targetRef", el.target.businessObject);
+    // Other diagrams can depict the same association. Keep their routes and reverse their order.
+    for (const diagram of this.bpmnjs.getDefinitions().diagrams) {
+      for (const di of diagram.plane?.planeElement ?? []) {
+        if (di.bpmnElement !== association) continue;
+        const { sourceElement, targetElement } = di;
+        di.set("sourceElement", targetElement);
+        di.set("targetElement", sourceElement);
+        if (di !== activeDi) di.set("waypoint", [...di.waypoint].reverse());
+      }
+    }
+  }
+
   preExecute(context: Context): void {
     context.prepare?.();
   }
@@ -220,6 +242,7 @@ export class AutoLayoutHandler {
     const saved: Saved[] = [];
     const created: El[] = [];
     for (const ch of context.changes) {
+      if (ch.reverseAssociation) this.reverseAssociation(ch.element);
       if (ch.bounds) this.setBounds(ch.element, ch.bounds, saved, created);
       if (ch.waypoints) this.setWaypoints(ch.element, ch.waypoints.map(([x, y]) => ({ x, y })), saved);
     }
@@ -256,6 +279,9 @@ export class AutoLayoutHandler {
         el.waypoints = s.waypoints;
         getDi(el).set("waypoint", s.diWaypoints);
       }
+    }
+    for (const ch of context.changes) {
+      if (ch.reverseAssociation) this.reverseAssociation(ch.element);
     }
     // Label DI created by this command is removed again.
     for (const di of context.createdLabels ?? []) delete di.label;
@@ -511,9 +537,9 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
       ? [...new Set<El>([...registry.getAll().filter((e: El) => e.type === "bpmn:MessageFlow" && e.source && e.target), ...boundary.reroute])]
       : [];
     const placed = new Set<string>([...changes.map((c) => ownerId(c.element)), ...reroute.map((e: El) => e.id)]);
-    const effective = changes.filter((c) => c.bounds
+    const effective = changes.filter((c) => c.reverseAssociation || (c.bounds
       ? !sameLayoutBounds(c.element, c.bounds, configured)
-      : c.waypoints ? !sameWaypoints(c.element, c.waypoints) : false);
+      : c.waypoints ? !sameWaypoints(c.element, c.waypoints) : false));
     const changed = new Set(effective.map((c) => ownerId(c.element))).size;
 
     // Nothing is dropped silently: every shape or connection that was not laid out is listed.

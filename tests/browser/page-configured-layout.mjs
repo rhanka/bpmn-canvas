@@ -1,5 +1,5 @@
 import { createBpmnCanvas } from "../../dist/index.js";
-const { cases, diagrams, policy, removeLane, diagramIds } = window.__fixture;
+const { cases, diagrams, policy, removeLane, diagramIds, selectDiagramIds } = window.__fixture;
 
 function capture(modeler, xml) {
   const result = { shapes: {}, edges: {}, labels: {} };
@@ -30,6 +30,7 @@ window.configuredLayout = async () => {
       await h.ready;
       const { modeler } = h;
       if (diagramIds?.[name]) await modeler.importXML(diagrams[name], diagramIds[name]);
+      if (selectDiagramIds?.[name]) await h.selectDiagram(selectDiagramIds[name]);
       if (removeLane?.[name]) {
         const lane = modeler.get("elementRegistry").get(removeLane[name]);
         modeler.get("modeling").removeElements([lane]);
@@ -44,7 +45,7 @@ window.configuredLayout = async () => {
       const undone = await save();
       h.redo();
       const redone = await save();
-      await modeler.importXML(saved, diagramIds?.[name]);
+      await modeler.importXML(saved, diagramIds?.[name] ?? selectDiagramIds?.[name]);
       const reopenedXml = await save();
       const reopened = capture(modeler, reopenedXml);
       const afterReopen = await h.autoLayout();

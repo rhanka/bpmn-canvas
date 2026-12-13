@@ -242,3 +242,49 @@ test("M1 explicit diagram selection scopes normalization, projection and skipped
   assert.equal(reopened.getElementById("LX-Lanes").firstElementChild.id, "LX-a");
   assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
 });
+
+test("M2 auto-layout reverses a directed document association after switching diagrams", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const configured = structuredClone(policy);
+  configured.classification.metadata.normalization = {
+    externalLaneName: "LX-External", referenceLaneName: "LX-Reference", referenceParticipantName: "LX-Caption",
+    externalCalls: "all",
+  };
+  const parser = new DOMParser();
+  const inactive = parser.parseFromString(diagram().replaceAll("LX-", "LX-First-"), "application/xml");
+  const active = parser.parseFromString(diagram(cases.references), "application/xml");
+  const link = active.getElementById("LX-R1");
+  link.setAttribute("sourceRef", "LX-T");
+  link.setAttribute("targetRef", "LX-D1");
+  const edge = active.getElementById("LX-R1-DI");
+  edge.setAttribute("sourceElement", "LX-T-DI");
+  edge.setAttribute("targetElement", "LX-D1-DI");
+  inactive.documentElement.append(...[...active.documentElement.children].map(child => inactive.importNode(child, true)));
+  const name = "LX-Switch";
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: inactive.documentElement.outerHTML },
+      selectDiagramIds: { [name]: "LX-Diagram" }, policy: configured });
+  const refs = (xml, id, attrs) => {
+    const element = parser.parseFromString(xml, "application/xml").getElementById(id);
+    assert.ok(element, id);
+    return attrs.map(attr => element.getAttribute(attr));
+  };
+  const endpoints = ["sourceRef", "targetRef"];
+  const diEndpoints = ["sourceElement", "targetElement"];
+  assert.deepEqual(refs(run.before, "LX-R1", endpoints), ["LX-T", "LX-D1"]);
+  assert.deepEqual(refs(run.saved, "LX-R1", endpoints), ["LX-D1", "LX-T"]);
+  assert.deepEqual(refs(run.before, "LX-R1-DI", diEndpoints), ["LX-T-DI", "LX-D1-DI"]);
+  assert.deepEqual(refs(run.saved, "LX-R1-DI", diEndpoints), ["LX-D1-DI", "LX-T-DI"]);
+  assert.deepEqual(refs(run.saved, "LX-R3", endpoints), refs(run.before, "LX-R3", endpoints));
+  const document = run.geometry.shapes["LX-D1"];
+  const activity = run.geometry.shapes["LX-T"];
+  const route = run.geometry.edges["LX-R1"];
+  assert.equal(route[0][1], document.y);
+  assert.equal(route.at(-1)[1], activity.y + activity.h);
+  assert.deepEqual(run.first.skipped, []);
+  assert.equal(run.undone, run.before);
+  assert.equal(run.redone, run.saved);
+  assert.equal(run.reopenedXml, run.saved);
+  assert.deepEqual(run.repeated, { changed: 0, skipped: [] });
+  assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
+});
