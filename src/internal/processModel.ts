@@ -1,3 +1,4 @@
+import { validateLayoutPolicyFields } from "./policy-admission.js";
 import { metadataText, normalizeProcessDocument } from "./process-normalization.js";
 import { annotationRole, roleLabel, applicationHost, type BusinessPolicy } from "./business-policy.js";
 // BPMN XML -> layout input. Adapted from an internal TypeScript implementation that
@@ -48,9 +49,10 @@ export function parseProcesses(xml: string, policy?: BusinessPolicy): ParsedProc
 }
 
 export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string): ParsedProcess[] {
+  validateLayoutPolicyFields(policy);
   if (typeof DOMParser === "undefined") throw new Error("parseProcesses needs a DOM (DOMParser)");
   const doc = new DOMParser().parseFromString(xml, "application/xml");
-  if (policy?.classification.metadata?.normalization) normalizeProcessDocument(doc, policy);
+  if (policy?.classification.metadata?.normalization) normalizeProcessDocument(doc, policy, collaborationId);
   const roots = [...doc.documentElement.children];
   // bpmn-js keeps annotations / associations moved or created on a
   // collaboration diagram in the collaboration (bpmn_edit does the same).

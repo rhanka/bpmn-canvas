@@ -190,3 +190,55 @@ test("normalized presentation owners receive DI and survive layout and reopen", 
   assert.deepEqual(run.reopened, geometry);
   assert.equal(run.undone, run.before);
 });
+
+test("M4 auto-layout restores a deleted owner and its DI in one undo step", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const configured = structuredClone(policy);
+  configured.classification.metadata.normalization = {
+    externalLaneName: "LX-External", referenceLaneName: "LX-Reference", referenceParticipantName: "LX-Caption",
+    externalCalls: "all",
+  };
+  const removeLane = { "LX-External": "LX-a", "LX-Reference": "LX-Reference", "LX-Companion": "LX-OtherPool" };
+  const cases = Object.keys(removeLane);
+  const diagrams = Object.fromEntries(cases.map(name => [name, diagram()]));
+  const { result } = await runInBrowser(entry, "LX-Repair", page => page.evaluate(() => window.configuredLayout()),
+    { cases, diagrams, policy: configured, removeLane });
+  for (const [name, run] of Object.entries(result)) {
+    const [{ proc }] = parseProcesses(run.saved, configured);
+    for (const id of [proc.lanes[0].id, proc.companion.participantId, proc.companion.laneId]) {
+      assert.ok(run.geometry.shapes[id], `${name} ${id}`);
+    }
+    assert.deepEqual(run.first.skipped, [], name);
+    assert.equal(run.undone, run.before, name);
+    assert.equal(run.redone, run.saved, name);
+    assert.equal(semantics(run.reopenedXml), semantics(run.saved), name);
+    assert.deepEqual(run.reopened, run.geometry, name);
+    assert.deepEqual(run.repeated, { changed: 0, skipped: [] }, name);
+    assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] }, name);
+  }
+});
+
+test("M1 explicit diagram selection scopes normalization, projection and skipped IDs", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const configured = structuredClone(policy);
+  configured.classification.metadata.normalization = {
+    externalLaneName: "LX-External", referenceLaneName: "LX-Reference", referenceParticipantName: "LX-Caption",
+    externalCalls: "all",
+  };
+  const inactive = diagram(cases.references).replace(/LX-/g, "LX-Hidden-");
+  const hidden = new DOMParser().parseFromString(inactive, "application/xml");
+  const active = new DOMParser().parseFromString(diagram(), "application/xml");
+  active.documentElement.prepend(...[...hidden.documentElement.children].map(child => active.importNode(child, true)));
+  const source = active.documentElement.outerHTML.replace(
+    'id="LX-Hidden-R1" sourceRef="LX-Hidden-D1" targetRef="LX-Hidden-T"',
+    'id="LX-Hidden-R1" sourceRef="LX-Hidden-T" targetRef="LX-Hidden-D1"');
+  const name = "LX-Selected";
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: source }, diagramIds: { [name]: "LX-Diagram" }, policy: configured });
+  assert.ok(run.first.changed > 0);
+  assert.deepEqual(run.first.skipped, []);
+  const reopened = new DOMParser().parseFromString(run.reopenedXml, "application/xml");
+  assert.equal(reopened.getElementById("LX-Hidden-R1").getAttribute("sourceRef"), "LX-Hidden-T");
+  assert.equal(reopened.getElementById("LX-Lanes").firstElementChild.id, "LX-a");
+  assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
+});

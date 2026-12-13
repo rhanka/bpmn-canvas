@@ -69,9 +69,15 @@ export function b2SuccessorPin(path, previous) {
   }
   const phase2 = JSON.parse(readFileSync(new URL("../../docs/design/receipts/block-b2-p2-successors.json", import.meta.url), "utf8"));
   const entry = phase2.supersedesFiles.find(entry => entry.pathSha256 === hashOf(path));
-  if (!entry) return previous;
-  assert.deepEqual({ bytes: previous.bytes, sha256: previous.sha256 }, entry.old, `${path} b2 phase 2 successor predecessor`);
-  return entry.new;
+  if (entry) {
+    assert.deepEqual({ bytes: previous.bytes, sha256: previous.sha256 }, entry.old, `${path} b2 phase 2 successor predecessor`);
+    previous = entry.new;
+  }
+  const geometry = JSON.parse(readFileSync(new URL("../../docs/design/receipts/r36-model-geometry.json", import.meta.url)));
+  const history = geometry.publishedHistoryFiles.find(entry => entry.path === path);
+  if (!history) return previous;
+  assert.deepEqual({ bytes: previous.bytes, sha256: previous.sha256 }, history.old, `${path} published history predecessor`);
+  return history.new;
 }
 
 export function j5SourcePin(path, previous) {

@@ -1,10 +1,10 @@
 import { applicationHost, type BusinessPolicy } from "../business-policy.js";
-import { normalizeProcessDocument } from "../process-normalization.js";
+import { diagramCollaboration, normalizeProcessDocument } from "../process-normalization.js";
 import { layoutPolicy } from "../legacy-policy.js";
 // On-demand auto-layout. Adapted from an internal implementation (a command that
 // reads the open diagram, lays it out with swimlaneLayout.ts and writes bounds,
-// waypoints and their DI as one undoable command). Each pool keeps its position;
-// BPMN semantics are untouched. Existing DI is moved, DI is never generated.
+// waypoints and their DI as one undoable command). The configured policy can
+// also restore missing presentation owners as part of that command.
 
 import { getDi } from "bpmn-js/lib/util/ModelUtil.js";
 import { getExternalLabelMid } from "bpmn-js/lib/util/LabelUtil.js";
@@ -23,6 +23,7 @@ type El = any;
 export type LayoutChange = { element: El; bounds?: Box; waypoints?: Point[] };
 
 const COMMAND = "bpmnCanvas.autoLayout";
+const ADD_OWNER = "bpmnCanvas.addLayoutOwner";
 
 const CONN_TYPES: Record<string, string[]> = {
   "sequence": ["bpmn:SequenceFlow"],
@@ -135,10 +136,10 @@ export function processesByParticipant(xml: string, registry: El, policy?: Busin
 }
 
 const sameBounds = (el: El, b: Box): boolean => el.x === b.x && el.y === b.y && el.width === b.w && el.height === b.h;
-function hasNestedLanes(container: El): boolean {
+function hasNestedLanes(container: El, nested = false): boolean {
   return (container.laneSets ?? []).some((set: El) =>
-    (set.lanes ?? []).some((lane: El) => (lane.childLaneSet?.lanes?.length ?? 0) >= 1)) ||
-    (container.flowElements ?? []).some(hasNestedLanes);
+    (set.lanes ?? []).some((lane: El) => nested || (lane.childLaneSet?.lanes?.length ?? 0) >= 1)) ||
+    (container.flowElements ?? []).some((element: El) => hasNestedLanes(element, true));
 }
 
 function sameLayoutBounds(el: El, bounds: Box, configured: boolean): boolean {
@@ -157,11 +158,11 @@ const sameWaypoints = (el: El, pts: Point[]): boolean => {
 const ownerId = (el: El): string => (el.type === "label" ? el.labelTarget?.id : el.id);
 
 type Saved = { element: El; bounds?: { x: number; y: number; width: number; height: number }; di?: unknown; waypoints?: unknown; diWaypoints?: unknown };
-type Context = { changes: LayoutChange[]; reroute?: El[]; saved?: Saved[]; createdLabels?: El[] };
+type Context = { prepare?: () => void; changes: LayoutChange[]; reroute?: El[]; saved?: Saved[]; createdLabels?: El[] };
 
 /**
  * The `bpmnCanvas.autoLayout` command: the whole re-layout is one undo step.
- * It runs no nested command. Connections between pools (message flows) are re-routed here, with
+ * Owner creation runs in preExecute when needed. Connections between pools (message flows) are re-routed here, with
  * the modeler's own layouter, so undo restores the DI exactly.
  */
 export class AutoLayoutHandler {
@@ -209,6 +210,10 @@ export class AutoLayoutHandler {
     saved.push({ element: el, waypoints: el.waypoints, diWaypoints: di.waypoint });
     el.waypoints = pts.map(({ x, y }) => ({ x, y }));
     di.set("waypoint", pts.map(({ x, y }) => this.moddle.create("dc:Point", { x, y })));
+  }
+
+  preExecute(context: Context): void {
+    context.prepare?.();
   }
 
   execute(context: Context): El[] {
@@ -268,6 +273,117 @@ export class AutoLayoutHandler {
   }
 }
 
+type OwnerShape = { semantic: El; di: El; parentId: string };
+
+class AddOwnerHandler {
+  static $inject = ["canvas"];
+
+  constructor(private canvas: El) {}
+
+  execute({ shape, parent }: { shape: El; parent: El }): El[] {
+    const index = shape.type === "bpmn:Lane"
+      ? parent.children.map((child: El) => child.type).lastIndexOf("bpmn:Lane") + 1 : undefined;
+    this.canvas.addShape(shape, parent, index);
+    return [shape];
+  }
+
+  revert({ shape }: { shape: El }): El[] {
+    this.canvas.removeShape(shape);
+    return [];
+  }
+}
+
+function restoreOwners(modeler: El, root: El, owners: OwnerShape[]): void {
+  const registry = modeler.get("elementRegistry");
+  const factory = modeler.get("elementFactory");
+  const modeling = modeler.get("modeling");
+  const commandStack = modeler.get("commandStack");
+  const moddle = modeler.get("moddle");
+  const definitions = modeler.getDefinitions();
+  const plane = getDi(root);
+  const claim = (element: El): void => {
+    if (!moddle.ids.assigned(element.id)) modeling.claimId(element.id, element);
+  };
+
+  for (const { semantic, di: projectedDi, parentId } of owners) {
+    const parent = registry.get(parentId);
+    let businessObject = semantic;
+    if (semantic.$type === "bpmn:Participant") {
+      const collaboration = root.businessObject;
+      const participants = collaboration.get("participants");
+      const existing = participants.find((pool: El) => pool.id === semantic.id);
+      if (existing) businessObject = existing;
+      else {
+        const roots = definitions.get("rootElements");
+        const process = roots.find((candidate: El) => candidate.id === semantic.processRef.id);
+        if (process) semantic.processRef = process;
+        else {
+          semantic.processRef.$parent = definitions;
+          semantic.processRef.set("laneSets", []);
+          claim(semantic.processRef);
+          modeling.updateModdleProperties(root, definitions, { rootElements: [...roots, semantic.processRef] });
+        }
+        semantic.$parent = collaboration;
+        modeling.updateModdleProperties(root, collaboration, { participants: [...participants, semantic] });
+      }
+    } else {
+      const process = parent.businessObject.processRef;
+      const projectedSet = semantic.$parent;
+      let set = process.get("laneSets").find((candidate: El) => candidate.id === projectedSet.id);
+      if (!set) {
+        set = projectedSet;
+        set.$parent = process;
+        set.set("lanes", []);
+        claim(set);
+        modeling.updateModdleProperties(parent, process, { laneSets: [...process.laneSets, set] });
+      }
+      const lanes = set.get("lanes");
+      businessObject = lanes.find((lane: El) => lane.id === semantic.id) ?? semantic;
+      if (!lanes.includes(businessObject)) {
+        businessObject.$parent = set;
+        modeling.updateModdleProperties(parent, set, { lanes: [businessObject, ...lanes] });
+      } else {
+        const docs = semantic.get("documentation");
+        if (docs.map((doc: El) => doc.text).join("\n") !== businessObject.get("documentation").map((doc: El) => doc.text).join("\n")) {
+          for (const doc of docs) doc.$parent = businessObject;
+          modeling.updateModdleProperties(parent, businessObject, { documentation: docs });
+        }
+      }
+      const members: El[] = [];
+      for (const ref of semantic.get("flowNodeRef")) {
+        const node = process.get("flowElements").find((candidate: El) => candidate.id === ref.id);
+        if (!node) continue;
+        members.push(node);
+        const docs = ref.get("documentation");
+        if (docs.length > node.get("documentation").length) {
+          const added = docs.slice(0, docs.length - node.documentation.length);
+          for (const doc of added) doc.$parent = node;
+          modeling.updateModdleProperties(parent, node, { documentation: [...added, ...node.documentation] });
+        }
+      }
+      for (const lane of process.laneSets.flatMap((laneSet: El) => laneSet.get("lanes"))) {
+        const before = lane.get("flowNodeRef");
+        const after = lane === businessObject ? members : before.filter((ref: El) => !members.includes(ref));
+        if (before.length !== after.length || before.some((ref: El, i: number) => ref !== after[i])) {
+          modeling.updateModdleProperties(parent, lane, { flowNodeRef: after });
+        }
+      }
+    }
+    claim(businessObject);
+    const shapes = plane.get("planeElement");
+    const di = shapes.find((shape: El) => shape.bpmnElement === businessObject) ?? projectedDi;
+    if (!shapes.includes(di)) {
+      di.bpmnElement = businessObject;
+      di.$parent = plane;
+      claim(di);
+      modeling.updateModdleProperties(root, plane, { planeElement: [...shapes, di] });
+    }
+    const { x, y, width, height } = di.bounds;
+    const shape = factory.createShape({ type: businessObject.$type, businessObject, di, x, y, width, height });
+    commandStack.execute(ADD_OWNER, { shape, parent });
+  }
+}
+
 const abortError = (): Error => new DOMException("Layout superseded or canvas destroyed", "AbortError");
 
 /**
@@ -288,6 +404,7 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
   constructor(commandStack: El, elementRegistry: El, bpmnjs: El, eventBus: El, config?: { businessPolicy?: BusinessPolicy }) {
     this.businessPolicy = config?.businessPolicy;
     commandStack.registerHandler(COMMAND, AutoLayoutHandler);
+    commandStack.registerHandler(ADD_OWNER, AddOwnerHandler);
     this.commandStack = commandStack;
     this.registry = elementRegistry;
     this.bpmnjs = bpmnjs;
@@ -295,10 +412,13 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
       this.generation += 1;
     });
     if (this.businessPolicy?.classification.metadata?.normalization) {
-      eventBus.on("import.parse.start", ({ xml }: { xml: string }) => {
+      const importXML = bpmnjs.importXML.bind(bpmnjs);
+      bpmnjs.importXML = (xml: string, diagram?: string | { id: string }) => {
         const doc = new DOMParser().parseFromString(xml, "application/xml");
-        if (normalizeProcessDocument(doc, this.businessPolicy)) return new XMLSerializer().serializeToString(doc);
-      });
+        const collaborationId = diagramCollaboration(doc, typeof diagram === "string" ? diagram : diagram?.id);
+        const normalized = collaborationId !== undefined && normalizeProcessDocument(doc, this.businessPolicy, collaborationId);
+        return importXML(normalized ? new XMLSerializer().serializeToString(doc) : xml, diagram);
+      };
     }
     eventBus.on("diagram.destroy", () => {
       this.destroyed = true;
@@ -314,23 +434,81 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
     const { xml } = await this.bpmnjs.saveXML();
     if (!alive()) throw abortError();
 
-    const changes: LayoutChange[] = [];
-    const missing: string[] = [];
     const configured = !!this.businessPolicy?.classification.metadata;
-    const activeRoot = configured ? this.bpmnjs.get("canvas").getRootElement() : undefined;
+    const canvas = this.bpmnjs.get("canvas");
+    const activeRoot = configured ? canvas.getRootElement() : undefined;
+    const registry = activeRoot ? {
+      get: (id: string) => this.registry.get(id),
+      getAll: () => this.registry.getAll().filter((element: El) => canvas.findRoot(element) === activeRoot),
+    } : this.registry;
     const collaborationId = activeRoot?.type === "bpmn:Collaboration" ? activeRoot.businessObject.id : undefined;
-    for (const { participant, proc } of processesByParticipant(xml, this.registry, this.businessPolicy, collaborationId)) {
+    const layouts: Array<{ participant: El; lay: ProcessLayout }> = [];
+    const neededOwners = new Map<string, string>();
+    for (const { participant, proc } of processesByParticipant(xml, registry, this.businessPolicy, collaborationId)) {
       // The flat layout cannot resize a parent lane while preserving its nested lanes.
       if (configured && hasNestedLanes(participant.businessObject.processRef)) continue;
       const lay = await layoutProcess(proc, {}, this.businessPolicy);
       if (!alive()) throw abortError();
-      changes.push(...layoutChanges(this.registry, participant, lay, missing, this.businessPolicy));
+      layouts.push({ participant, lay });
+      if (collaborationId === undefined || !this.businessPolicy?.classification.metadata?.normalization) continue;
+      if (lay.companion) {
+        const { participantId, laneId } = lay.companion;
+        if (!registry.get(participantId)) neededOwners.set(participantId, collaborationId);
+        if (!registry.get(laneId)) neededOwners.set(laneId, participantId);
+      }
+      for (const lane of proc.lanes) {
+        if (lane.kind === "external" && lane.id && !registry.get(lane.id)) neededOwners.set(lane.id, participant.id);
+      }
     }
 
-    const boundary = boundaryChanges(this.registry, changes);
+    const owners: OwnerShape[] = [];
+    if (neededOwners.size) {
+      const doc = new DOMParser().parseFromString(xml, "application/xml");
+      normalizeProcessDocument(doc, this.businessPolicy, collaborationId);
+      const moddle = this.bpmnjs.get("moddle");
+      const { rootElement, elementsById } = await moddle.fromXML(new XMLSerializer().serializeToString(doc));
+      if (!alive()) throw abortError();
+      const plane = rootElement.diagrams.find((diagram: El) => diagram.id === getDi(activeRoot).$parent.id)?.plane;
+      for (const [id, parentId] of neededOwners) {
+        const di = plane?.planeElement.find((shape: El) => shape.bpmnElement?.id === id);
+        if (di && elementsById[id]) owners.push({ semantic: elementsById[id], di, parentId });
+      }
+    }
+    const finish = () => {
+      const missing: string[] = [];
+      const changes = layouts.flatMap(({ participant, lay }) =>
+        layoutChanges(registry, participant, lay, missing, this.businessPolicy));
+      return this.layoutResult(registry, changes, missing, configured);
+    };
+    if (owners.length) {
+      let skipped: string[] = [];
+      const context: Context = {
+        changes: [],
+        prepare: () => {
+          restoreOwners(this.bpmnjs, activeRoot, owners);
+          const result = finish();
+          skipped = result.skipped;
+          const { effective, reroute } = result;
+          context.changes = effective;
+          context.reroute = reroute;
+        },
+      };
+      this.commandStack.execute(COMMAND, context);
+      return {
+        changed: new Set([...context.changes.map(change => ownerId(change.element)), ...owners.map(owner => owner.semantic.id)]).size,
+        skipped,
+      };
+    }
+    const { effective, reroute, changed, skipped } = finish();
+    if (effective.length) this.commandStack.execute(COMMAND, { changes: effective, reroute });
+    return { changed, skipped };
+  }
+
+  private layoutResult(registry: El, changes: LayoutChange[], missing: string[], configured: boolean) {
+    const boundary = boundaryChanges(registry, changes);
     changes.push(...boundary.changes);
     const reroute: El[] = changes.length
-      ? [...new Set<El>([...this.registry.getAll().filter((e: El) => e.type === "bpmn:MessageFlow" && e.source && e.target), ...boundary.reroute])]
+      ? [...new Set<El>([...registry.getAll().filter((e: El) => e.type === "bpmn:MessageFlow" && e.source && e.target), ...boundary.reroute])]
       : [];
     const placed = new Set<string>([...changes.map((c) => ownerId(c.element)), ...reroute.map((e: El) => e.id)]);
     const effective = changes.filter((c) => c.bounds
@@ -340,13 +518,12 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
 
     // Nothing is dropped silently: every shape or connection that was not laid out is listed.
     const skipped = new Set<string>(missing);
-    for (const e of this.registry.getAll() as El[]) {
+    for (const e of registry.getAll() as El[]) {
       if (!e.parent || e.type === "label") continue;
       if (!placed.has(e.id)) skipped.add(e.id);
     }
 
-    if (effective.length) this.commandStack.execute(COMMAND, { changes: effective, reroute });
-    return { changed, skipped: [...skipped].sort() };
+    return { effective, reroute, changed, skipped: [...skipped].sort() };
   }
 }
 

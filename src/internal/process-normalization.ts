@@ -2,6 +2,7 @@ import { annotationRole, type BusinessPolicy } from "./business-policy.js";
 
 const BPMN = "http://www.omg.org/spec/BPMN/20100524/MODEL";
 const DI = "http://www.omg.org/spec/BPMN/20100524/DI";
+const DD = "http://www.omg.org/spec/DD/20100524/DI";
 const DC = "http://www.omg.org/spec/DD/20100524/DC";
 const id = (el: Element): string => el.getAttribute("id") ?? "";
 const children = (el: Element, tag: string): Element[] =>
@@ -23,8 +24,32 @@ export function metadataText(el: Element, path: readonly string[]): string | und
   }
 }
 
+function hasNestedLanes(container: Element, nested = false): boolean {
+  return children(container, "laneSet").some(set => children(set, "lane").some(lane =>
+    nested || children(lane, "childLaneSet").some(child => children(child, "lane").length))) ||
+    ["subProcess", "transaction", "adHocSubProcess"].some(tag =>
+      children(container, tag).some(sub => hasNestedLanes(sub, true)));
+}
+
+function isEmptyReference(process: Element): boolean {
+  const sets = children(process, "laneSet");
+  return !["true", "1"].includes(process.getAttribute("isExecutable")?.trim() ?? "") &&
+    [...process.children].every(el => ["documentation", "extensionElements", "laneSet"].includes(el.localName)) &&
+    sets.length <= 1 && sets.every(set => {
+      const lanes = children(set, "lane");
+      return lanes.length <= 1 && lanes.every(lane => !children(lane, "flowNodeRef").length && !hasNestedLanes(process));
+    });
+}
+
+export function diagramCollaboration(doc: Document, diagramId?: string): string | undefined {
+  const diagrams = [...doc.getElementsByTagNameNS(DI, "BPMNDiagram")];
+  const diagram = diagramId === undefined ? diagrams[0] : diagrams.find(el => id(el) === diagramId);
+  const owner = diagram?.getElementsByTagNameNS(DI, "BPMNPlane")[0]?.getAttribute("bpmnElement");
+  return children(doc.documentElement, "collaboration").find(el => id(el) === owner)?.getAttribute("id") ?? undefined;
+}
+
 /** Prepare flat collaborations before the diagram importer or layout projection reads them. */
-export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy): boolean {
+export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy, collaborationId?: string): boolean {
   const metadata = policy?.classification.metadata;
   const config = metadata?.normalization;
   const root = doc.documentElement;
@@ -53,7 +78,20 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy)
     changed = true;
   };
 
+  const diagramPlanes = [...doc.getElementsByTagNameNS(DI, "BPMNPlane")];
+  const owners = new Map<string, number>();
+  for (const collaboration of collaborations) for (const participant of children(collaboration, "participant")) {
+    const ref = participant.getAttribute("processRef") ?? "";
+    owners.set(ref, (owners.get(ref) ?? 0) + 1);
+  }
+
+  for (const plane of diagramPlanes) {
+    const ref = plane.getAttribute("bpmnElement") ?? "";
+    if (processes.has(ref)) owners.set(ref, (owners.get(ref) ?? 0) + 1);
+  }
+
   for (const collaboration of collaborations) {
+    if (collaborationId !== undefined && id(collaboration) !== collaborationId) continue;
     const participants = children(collaboration, "participant");
     const main = participants.filter(pool => {
       const process = processes.get(pool.getAttribute("processRef") ?? "");
@@ -64,8 +102,8 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy)
     const process = processes.get(pool.getAttribute("processRef") ?? "")!;
     const sets = children(process, "laneSet");
     const lanes = sets.flatMap(set => children(set, "lane"));
-    if (lanes.some(lane => children(lane, "childLaneSet").some(set => children(set, "lane").length))) continue;
-    const planes = [...doc.getElementsByTagNameNS(DI, "BPMNPlane")]
+    if (hasNestedLanes(process) || owners.get(id(process)) !== 1) continue;
+    const planes = diagramPlanes
       .filter(plane => plane.getAttribute("bpmnElement") === id(collaboration));
     const processIds = new Set([...process.getElementsByTagNameNS(BPMN, "*")].map(id).filter(Boolean));
 
@@ -86,7 +124,27 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy)
       }
     };
 
-    let external = lanes.find(lane => metadataText(lane, metadata.kindPath) === metadata.external);
+    let [external, ...duplicates] = lanes.filter(lane => metadataText(lane, metadata.kindPath) === metadata.external);
+    for (const lane of duplicates) {
+      for (const documentation of children(lane, "documentation")) {
+        let value;
+        try {
+          value = JSON.parse(documentation.textContent ?? "");
+        } catch {
+          continue;
+        }
+        let parent = value;
+        for (const key of metadata.kindPath.slice(0, -1)) {
+          parent = parent && typeof parent === "object" && Object.hasOwn(parent, key) ? parent[key] : undefined;
+        }
+        const key = metadata.kindPath.at(-1)!;
+        if (parent && typeof parent === "object" && Object.hasOwn(parent, key) && parent[key] === metadata.external) {
+          delete parent[key];
+          documentation.textContent = JSON.stringify(value);
+          changed = true;
+        }
+      }
+    }
     const calls = children(process, "callActivity").filter(call => config.externalCalls === "all" ||
       metadataText(call, metadata.kindPath) === metadata.external);
     const hasPorts = children(process, "ioSpecification").some(io =>
@@ -156,49 +214,76 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy)
       process.append(annotation, ...links);
       changed = true;
     }
-    const hasDocuments = children(process, "textAnnotation").some(hasReferenceRole);
-    if (participants.length === 1 && hasDocuments) {
-      const claimed = new Set(collaborations.flatMap(collab => children(collab, "participant").map(p => p.getAttribute("processRef"))));
+    const documents = children(process, "textAnnotation").filter(hasReferenceRole);
+    const documentIds = new Set(documents.map(id));
+    const activities = new Set([...process.getElementsByTagNameNS(BPMN, "*")]
+      .filter(element => ["task", "callActivity", "subProcess", "transaction", "adHocSubProcess"].includes(element.localName) ||
+        element.localName.endsWith("Task")).map(id));
+    for (const link of children(process, "association")) {
+      const source = link.getAttribute("sourceRef") ?? "";
+      const target = link.getAttribute("targetRef") ?? "";
+      if (link.getAttribute("associationDirection") !== "One" || !documentIds.has(target) || !activities.has(source)) continue;
+      link.setAttribute("sourceRef", target);
+      link.setAttribute("targetRef", source);
+      for (const plane of diagramPlanes) {
+        for (const edge of [...plane.getElementsByTagNameNS(DI, "BPMNEdge")]) {
+          if (edge.getAttribute("bpmnElement") !== id(link)) continue;
+          const sourceDi = edge.getAttribute("sourceElement");
+          const targetDi = edge.getAttribute("targetElement");
+          if (targetDi === null) edge.removeAttribute("sourceElement");
+          else edge.setAttribute("sourceElement", targetDi);
+          if (sourceDi === null) edge.removeAttribute("targetElement");
+          else edge.setAttribute("targetElement", sourceDi);
+          const waypoints = [...edge.getElementsByTagNameNS(DD, "waypoint")];
+          const after = waypoints.at(-1)?.nextSibling ?? null;
+          for (const waypoint of waypoints.reverse()) edge.insertBefore(waypoint, after);
+        }
+      }
+      changed = true;
+    }
+
+    if (participants.length > 2) continue;
+    let companion = participants.find(participant => participant !== pool);
+    let reference = companion && processes.get(companion.getAttribute("processRef") ?? "");
+    if (companion) {
+      if (!reference || metadataText(reference, metadata.kindPath) !== metadata.reference ||
+          !isEmptyReference(reference) || owners.get(id(reference)) !== 1) continue;
+    } else {
+      if (!documents.length) continue;
       const available = collaborations.length === 1 ? [...processes.values()].filter(candidate =>
-        !claimed.has(id(candidate)) && metadataText(candidate, metadata.kindPath) === metadata.reference &&
-        !["true", "1"].includes(candidate.getAttribute("isExecutable")?.trim() ?? "") &&
-        [...candidate.children].every(el => ["documentation", "extensionElements", "laneSet"].includes(el.localName)) &&
-        children(candidate, "laneSet").length <= 1 &&
-        children(candidate, "laneSet").every(set => children(set, "lane").length <= 1 &&
-          children(set, "lane").every(lane => !children(lane, "flowNodeRef").length &&
-            !children(lane, "childLaneSet").some(nested => children(nested, "lane").length)))) : [];
-      const reference = available.length === 1 ? available[0]! : create(process, "process", id(process) + "_reference_process");
+        !owners.has(id(candidate)) && metadataText(candidate, metadata.kindPath) === metadata.reference &&
+        isEmptyReference(candidate)) : [];
+      reference = available.length === 1 ? available[0]! : create(process, "process", id(process) + "_reference_process");
       if (!reference.parentElement) {
         reference.setAttribute("isExecutable", "false");
         mark(reference, metadata.kindPath, metadata.reference);
         root.insertBefore(reference, process.nextSibling);
       }
-      let [set] = children(reference, "laneSet");
-      if (!set) {
-        set = create(reference, "laneSet", id(process) + "_reference_lanes");
-        reference.append(set);
-      }
-      let [lane] = children(set, "lane");
-      if (!lane) {
-        lane = create(set, "lane", id(process) + "_reference_lane");
-        lane.setAttribute("name", config.referenceLaneName);
-        set.append(lane);
-      }
-      if (metadataText(lane, metadata.kindPath) !== metadata.reference) mark(lane, metadata.kindPath, metadata.reference);
-      const companion = create(pool, "participant", id(process) + "_reference_pool");
+      companion = create(pool, "participant", id(process) + "_reference_pool");
       companion.setAttribute("name", config.referenceParticipantName);
       companion.setAttribute("processRef", id(reference));
+    }
+    if (pool.nextElementSibling !== companion) {
       collaboration.insertBefore(companion, pool.nextSibling);
       changed = true;
     }
-    for (const companion of children(collaboration, "participant")) {
-      const ref = children(root, "process").find(candidate => id(candidate) === companion.getAttribute("processRef"));
-      if (!ref || metadataText(ref, metadata.kindPath) !== metadata.reference) continue;
-      const [lane] = children(ref, "laneSet").flatMap(set => children(set, "lane"));
-      if (!lane || metadataText(lane, metadata.kindPath) !== metadata.reference) continue;
-      ensureShape(companion, pool);
-      ensureShape(lane, companion);
+    if (!reference) continue;
+    let [set] = children(reference, "laneSet");
+    if (!set) {
+      set = create(reference, "laneSet", id(process) + "_reference_lanes");
+      reference.append(set);
+      changed = true;
     }
+    let [lane] = children(set, "lane");
+    if (!lane) {
+      lane = create(set, "lane", id(process) + "_reference_lane");
+      lane.setAttribute("name", config.referenceLaneName);
+      set.append(lane);
+      changed = true;
+    }
+    if (metadataText(lane, metadata.kindPath) !== metadata.reference) mark(lane, metadata.kindPath, metadata.reference);
+    ensureShape(companion, pool);
+    ensureShape(lane, companion);
   }
   return changed;
 }

@@ -246,3 +246,95 @@ test("configured normalization creates presentation owners once and preserves ex
   assert.equal(paired[0].proc.companion.processId, "LX-Other");
   assert.equal(paired[0].proc.companion.laneId, "LX-Reference");
 });
+
+const normalizationPolicy = () => {
+  const configured = structuredClone(policy);
+  configured.classification.metadata.normalization = {
+    externalLaneName: "LX-External", referenceLaneName: "LX-Reference", referenceParticipantName: "LX-Caption",
+    externalCalls: "all",
+  };
+  return configured;
+};
+
+test("M1 selected collaboration leaves inactive artifacts and shared process intact", async () => {
+  const source = xml({ companion: false }).replace("</collaboration>",
+    `</collaboration><collaboration id="LX-Hidden"><participant id="LX-HiddenPool" processRef="LX-Main"/>
+    <textAnnotation id="LX-HiddenDoc"><text>[LX-D] Hidden</text></textAnnotation>
+    <association id="LX-HiddenLink" sourceRef="LX-T" targetRef="LX-HiddenDoc" associationDirection="One"/>
+    </collaboration>`);
+  const { parseProcessesForCollaboration } = await import("../dist/internal/processModel.js");
+  const { normalizeProcessDocument } = await import("../dist/internal/process-normalization.js");
+  const configured = normalizationPolicy();
+  const [{ proc }] = parseProcessesForCollaboration(source, configured, "LX-Z");
+  assert.ok(!JSON.stringify(proc).includes("LX-Hidden"));
+  const doc = new DOMParser().parseFromString(source, "application/xml");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z"), false);
+});
+
+test("M2 normalization reverses directed document endpoints and DI while retaining IDs", async () => {
+  const { diagram } = await import("./fixtures/configured-layout/fixture.mjs");
+  const { normalizeProcessDocument } = await import("../dist/internal/process-normalization.js");
+  const source = diagram().replace('id="LX-R1" sourceRef="LX-D1" targetRef="LX-T"', 'id="LX-R1" sourceRef="LX-T" targetRef="LX-D1"')
+    .replace('id="LX-R3" sourceRef="LX-D1" targetRef="LX-T"', 'id="LX-R3" sourceRef="LX-T" targetRef="LX-D1"');
+  const doc = new DOMParser().parseFromString(source, "application/xml");
+  normalizeProcessDocument(doc, normalizationPolicy(), "LX-Z");
+  for (const [id, from, to, x] of [["LX-R1", "LX-D1", "LX-T", "180"], ["LX-R3", "LX-T", "LX-D1", "140"]]) {
+    const edge = doc.getElementById(id);
+    assert.equal(edge.getAttribute("sourceRef"), from);
+    assert.equal(edge.getAttribute("targetRef"), to);
+    assert.equal(doc.getElementById(id + "-DI").firstElementChild.getAttribute("x"), x);
+  }
+  assert.equal(normalizeProcessDocument(doc, normalizationPolicy(), "LX-Z"), false);
+});
+
+test("M3 repairs the existing empty companion pair and supplies DI", async () => {
+  const { diagram } = await import("./fixtures/configured-layout/fixture.mjs");
+  const { normalizeProcessDocument } = await import("../dist/internal/process-normalization.js");
+  const source = diagram().replace(/<laneSet id="LX-ReferenceLanes".*?<\/laneSet>/s, "")
+    .replace(/<di:BPMNShape id="LX-(?:OtherPool|Reference)-DI".*?<\/di:BPMNShape>/g, "");
+  const configured = normalizationPolicy();
+  const doc = new DOMParser().parseFromString(source, "application/xml");
+  normalizeProcessDocument(doc, configured, "LX-Z");
+  const parsed = parseProcesses(source, configured);
+  assert.equal(parsed.length, 1);
+  const { companion } = parsed[0].proc;
+  assert.equal(companion.participantId, "LX-OtherPool");
+  assert.equal(companion.processId, "LX-Other");
+  for (const id of [companion.participantId, companion.laneId]) assert.ok(doc.querySelector(`[bpmnElement="${id}"]`));
+});
+
+test("M5 populated subprocess lanes prevent normalization writes", async () => {
+  const { normalizeProcessDocument } = await import("../dist/internal/process-normalization.js");
+  const source = xml().replace(/<lane id="LX-a".*?<\/lane>/, "").replace("</subProcess>",
+    '<laneSet id="LX-InnerSet"><lane id="LX-Inner"/></laneSet></subProcess>');
+  const doc = new DOMParser().parseFromString(source, "application/xml");
+  assert.equal(normalizeProcessDocument(doc, normalizationPolicy(), "LX-Z"), false);
+});
+
+test("M6 runtime policy fields use the closed schema", async () => {
+  const configured = normalizationPolicy();
+  const [{ proc }] = parseProcesses(xml(), configured);
+  Object.defineProperty(configured.presentation.layout.reservedBands, "referenceMargin", { value: -100, writable: true });
+  await assert.rejects(async () => layoutProcess(proc, {}, configured), /profile-schema/);
+  configured.presentation.layout.reservedBands.referenceMargin = 24;
+  Object.defineProperty(configured.presentation.layout.reservedBands, "toString", { value: true, enumerable: true, configurable: true });
+  assert.throws(() => readBusinessPolicy(JSON.stringify(configured)), /profile-schema/);
+  assert.throws(() => parseProcesses(xml(), configured), /profile-schema/);
+  delete configured.presentation.layout.reservedBands.toString;
+  delete configured.classification.metadata.normalization.externalCalls;
+  assert.throws(() => parseProcesses(xml(), configured), /profile-schema/);
+});
+
+test("m1 duplicate external markers and companion ordering are reconciled with IDs retained", async () => {
+  const { normalizeProcessDocument } = await import("../dist/internal/process-normalization.js");
+  const source = xml().replace(/(<participant id="LX-MainPool"[^>]*\/>)(\s*)(<participant id="LX-OtherPool"[^>]*\/>)/, "$3$2$1")
+    .replace("</laneSet>", '<lane id="LX-Duplicate"><documentation>{"lx":{"band":"LX-X","actor":"LX-Keep"}}</documentation></lane></laneSet>');
+  const doc = new DOMParser().parseFromString(source, "application/xml");
+  const configured = normalizationPolicy();
+  normalizeProcessDocument(doc, configured, "LX-Z");
+  assert.deepEqual([...doc.getElementsByTagName("participant")].map(el => el.id), ["LX-MainPool", "LX-OtherPool"]);
+  const [{ proc }] = parseProcesses(doc.documentElement.outerHTML, configured);
+  assert.equal(proc.lanes.filter(lane => lane.kind === "external").length, 1);
+  assert.ok(proc.lanes.some(lane => lane.id === "LX-Duplicate"));
+  assert.match(doc.getElementById("LX-Duplicate").textContent, /LX-Keep/);
+});

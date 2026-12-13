@@ -16,9 +16,11 @@ function conforms(value: any, rule: Rule): boolean {
   if (rule.if && !conforms(value, conforms(value, rule.if) ? rule.then ?? {} : rule.else ?? {})) return false;
   if (rule.type === "object" || rule.properties || rule.required) {
     if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    if (rule.additionalProperties === false && Object.keys(rule.properties ?? {}).some(key =>
+        key in value && !Object.hasOwn(value, key))) return false;
     if (rule.required?.some((key: string) => !Object.hasOwn(value, key))) return false;
-    for (const key of Object.keys(value)) {
-      if (rule.properties?.[key]) { if (!conforms(value[key], rule.properties[key])) return false; }
+    for (const key of Object.getOwnPropertyNames(value)) {
+      if (rule.properties && Object.hasOwn(rule.properties, key)) { if (!conforms(value[key], rule.properties[key])) return false; }
       else if (rule.additionalProperties === false) return false;
     }
   } else if (rule.type === "array") {
@@ -35,6 +37,21 @@ function conforms(value: any, rule: Rule): boolean {
     if (rule.exclusiveMaximum !== undefined && value >= rule.exclusiveMaximum) return false;
   } else if (rule.type === "boolean" && typeof value !== "boolean") return false;
   return true;
+}
+
+/** Check opt-in layout settings on policies supplied directly by callers. */
+export function validateLayoutPolicyFields(policy?: BusinessPolicy): void {
+  const metadata = policy?.classification.metadata;
+  const layout = policy?.presentation.layout;
+  const classification = schema.$defs.classification.properties.metadata.properties;
+  const geometry = schema.$defs.layout.properties.reservedBands;
+  for (const [parent, key, rule] of [
+    [metadata, "normalization", classification.normalization],
+    [layout, "reservedBands", geometry],
+  ] as const) {
+    if (parent && key in parent && (!Object.hasOwn(parent, key) ||
+        !conforms((parent as Rule)[key], rule))) throw new ProfileContractError("profile-schema");
+  }
 }
 
 /** Lexical, closed shape, then finite symbol/type checks, in that order. */

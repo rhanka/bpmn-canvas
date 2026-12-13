@@ -12,7 +12,7 @@
       },
       "new": {
         "bytes": 325,
-        "sha256": "9aa5a7356a81f4dbde7fdc1e41792a1399df350d3cf9db6d102c080633fd700a"
+        "sha256": "07170f907fa03fdb1ba70c5039accb343cf4f5bfc0cb4a7bbb238553bff78f97"
       }
     },
     {
@@ -25,7 +25,7 @@
       },
       "new": {
         "bytes": 2536805,
-        "sha256": "967412338e4ce392c4780a041c42d7280c82aa5eee7fea4162347dd8ca20f6fd"
+        "sha256": "529b63242831b77525a2b8c42660b8a6aa83dc4617787c986358df6e903a4fda"
       }
     },
     {
@@ -37,7 +37,7 @@
       },
       "new": {
         "bytes": 1225,
-        "sha256": "19034d166553c07ea58f95330c27f90e4b0e4d71722e18ca6acd2b7b2c672212"
+        "sha256": "64320e979aabd292c5651a1ff17fb1537304ed093715336e084a84d887a4368a"
       }
     },
     {
@@ -48,8 +48,8 @@
         "sha256": "a030875512c43bdc20e678c6ff0ef235f1186e7a02029c5ec22cf5a7af047fe5"
       },
       "new": {
-        "bytes": 34495,
-        "sha256": "7e7492c545af36609e9be75db9c7bedd647887b15f4b6df6c7664a0128261ab5"
+        "bytes": 34601,
+        "sha256": "5499d0add4b7d04284afe52c111cc1a4f6f53254ee55164835e4508f3a861634"
       }
     },
     {
@@ -77,6 +77,41 @@
       "verification": "tests/configured-layout.browser.test.mjs",
       "bytes": 11718,
       "sha256": "2d41c8df36732e60c7559215915b0f3389b08a45e90d1ee037f9a9d3ad653ea2"
+    }
+  ],
+  "publishedHistoryFiles": [
+    {
+      "path": "tests/helpers/lot0-history-pins.mjs",
+      "old": {
+        "bytes": 5160,
+        "sha256": "91ad1dd3028d9af9bb7eed3c5910195d19045029c5c8909c73ca01175012e4a1"
+      },
+      "new": {
+        "bytes": 5547,
+        "sha256": "1c7e4a1818c19ae8e0464b1a0163a240ab23428ed12bb707d6b71f0512037ece"
+      }
+    },
+    {
+      "path": "tests/lot0-squash-readiness.test.mjs",
+      "old": {
+        "bytes": 6351,
+        "sha256": "910dca0e1a8ba1e5df785d98b8788a0bd2c7239b6ff8560747d3944a23ad42af"
+      },
+      "new": {
+        "bytes": 6513,
+        "sha256": "da5004be352577ffe69de609179912e5ab79a7b1d6a02e0576dc2ffa5bee19e8"
+      }
+    },
+    {
+      "path": "tests/test-history-guard.test.mjs",
+      "old": {
+        "bytes": 33480,
+        "sha256": "d03c4554265e05008598756104c0fca122b831ad7b8937ba28f3378108d39f9c"
+      },
+      "new": {
+        "bytes": 33539,
+        "sha256": "61d1c8ac66002b0f944e71cfee42c9e6fb0505bdb5d2e93ee258728816294a96"
+      }
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { validateLayoutPolicyFields } from "./policy-admission.js";
 import { applicationHost, type BusinessPolicy, type ReservedBandGeometry } from "./business-policy.js";
 import { layoutPolicy } from "./legacy-policy.js";
 // On-demand swimlane layout. Adapted from an internal TypeScript implementation,
@@ -242,6 +243,7 @@ async function layoutProcess(
   proc: LayoutProcessInput,
   opts: { originY?: number; columns?: "bpmn-io" | "longest-path" } = {},
 ): Promise<ProcessLayout> {
+  validateLayoutPolicyFields(policy);
   const originY = opts.originY ?? 0;
   const columns = opts.columns ?? "bpmn-io";
   const bands: ReservedBandGeometry | undefined = policy.presentation.layout?.reservedBands ?? (policy.classification.metadata ? {
