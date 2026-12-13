@@ -45,6 +45,10 @@ export function readBusinessPolicy(text: string): BusinessPolicy {
     if (new Set(rows.map(row => row[key])).size !== rows.length) throw new ProfileContractError("profile-symbol");
   };
   unique(value.classification.annotationRoles, "role");
+  const metadata = value.classification.metadata;
+  if (metadata && new Set([metadata.external, metadata.role, metadata.reference]).size !== 3) {
+    throw new ProfileContractError("profile-symbol");
+  }
   unique(value.metrics.aliases, "from");
   unique(value.presentation?.looks ?? [], "alias");
   unique(value.presentation?.layout?.nodeSizes ?? [], "kind");

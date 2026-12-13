@@ -1,0 +1,82 @@
+{
+  "format": "r36-model-geometry/1",
+  "baseCommit": "dc99c7f5",
+  "supersedesFiles": [
+    {
+      "path": "tests/fixtures/layout-corpus/VERSION",
+      "reason": "Refresh the layout source digest for configured geometry while retaining the legacy corpus bytes.",
+      "producer": "tests/fixtures/layout-corpus/build.mjs",
+      "old": {
+        "bytes": 325,
+        "sha256": "90c9da33df6819204d0a595ecd616cc24487971ee08cd65a828ff9a3da6d93be"
+      },
+      "new": {
+        "bytes": 325,
+        "sha256": "91539768f22f6beb28a976f98477892934030b73a1939db22dfdc4cba0101b8f"
+      }
+    },
+    {
+      "path": "docs/design/profile-externalization-scope.json",
+      "reason": "Bind the rebuilt distribution members and selector locations.",
+      "producer": "scripts/update-profile-scope.mjs",
+      "old": {
+        "bytes": 2536441,
+        "sha256": "c1a72347d969b82449ad164b637d7a866be9fb1714cb7ec45ce65fac08d1fc5e"
+      },
+      "new": {
+        "bytes": 2536437,
+        "sha256": "02c0852fad3b386bccca1dc46e8d05995d4ae5643c3c36a3feacc35a88cdc897"
+      }
+    },
+    {
+      "path": "docs/design/receipts/block-b2-p1-scope-successor.json",
+      "reason": "Bind the current scope for the frozen profile verification.",
+      "old": {
+        "bytes": 1225,
+        "sha256": "f8fb5def78d43ed92d4a4438e4dd80555dfc9887a3c91c6740cd08abeb6ad117"
+      },
+      "new": {
+        "bytes": 1225,
+        "sha256": "fb85463d8a6a4049724d17bae38bb11330b107bd56206cd1766ebd5ccfb90cf9"
+      }
+    },
+    {
+      "path": "src/internal/swimlaneLayout.ts",
+      "reason": "Record the configured model and geometry source successor.",
+      "old": {
+        "bytes": 28685,
+        "sha256": "a030875512c43bdc20e678c6ff0ef235f1186e7a02029c5ec22cf5a7af047fe5"
+      },
+      "new": {
+        "bytes": 34028,
+        "sha256": "cbf4c5249e75749b6e70477dfb3dbffb8daea4348584ae7e2f500e40aa3f9c14"
+      }
+    },
+    {
+      "path": "tests/x24-externalization-seal.test.mjs",
+      "reason": "Verify the R36 successor while preserving the earlier receipt chain.",
+      "old": {
+        "bytes": 77054,
+        "sha256": "313cd8a0340eef84285440df0ce7e3c81c74491fd6a15f18c4992160ad4f0613"
+      },
+      "new": {
+        "bytes": 79683,
+        "sha256": "567310cde30ab0e86b013506d3d0cd5f9e0af5368e846ae0c21967e4dda74331"
+      }
+    }
+  ],
+  "configuredOutputs": [
+    {
+      "path": "tests/fixtures/configured-layout/1/layout.json",
+      "verification": "tests/configured-layout.test.mjs",
+      "bytes": 15365,
+      "sha256": "d03079ffdef7e8dcb53269726cad82219cd1a57d345f44d3414b5b80806552e2"
+    },
+    {
+      "path": "tests/fixtures/configured-layout/1/di.json",
+      "verification": "tests/configured-layout.browser.test.mjs",
+      "bytes": 11718,
+      "sha256": "2d41c8df36732e60c7559215915b0f3389b08a45e90d1ee037f9a9d3ad653ea2"
+    }
+  ]
+}

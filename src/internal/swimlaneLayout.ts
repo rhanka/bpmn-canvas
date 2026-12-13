@@ -9,7 +9,7 @@ import { layoutPolicy } from "./legacy-policy.js";
 
 import { layoutProcess as bpmnAutoLayout } from "bpmn-auto-layout";
 
-import { textWidth as measureWidth, wrapText as wrapMeasured } from "./textMetrics.js";
+import { measureApplication, textWidth as measureWidth, wrapText as wrapMeasured } from "./textMetrics.js";
 
 export type LayoutNode = {
   type?: string | null;
@@ -18,17 +18,38 @@ export type LayoutNode = {
   /** Displayed name when `label` is a technical key (editor adapter); defaults to `label`. */
   text?: string;
   application?: string | null;
+  actor?: string;
   _task?: string;
   _dir?: string;
 };
 export type LayoutConnection = { id?: string; source: string; target: string; label?: string | null; kind?: string };
-export type LayoutProcessInput = { diagnostics?: any[]; name?: string; lanes: Array<{ name?: string; nodes: LayoutNode[] }>; connections: LayoutConnection[] };
+export type LayoutLane = { id?: string; name?: string; kind?: "external" | "role"; nodes: LayoutNode[] };
+export type LayoutCompanion = {
+  kind: "reference";
+  participantId: string;
+  processId: string;
+  laneId: string;
+  name: string;
+  nodes: LayoutNode[];
+};
+export type LayoutProcessInput = {
+  diagnostics?: any[];
+  name?: string;
+  participantId?: string;
+  companion?: LayoutCompanion;
+  lanes: LayoutLane[];
+  connections: LayoutConnection[];
+};
 
 export type Box = { x: number; y: number; w: number; h: number };
 export type Point = [number, number];
 export type ProcessLayout = {
   pool: Box;
   lanes: Array<[string, Box]>;
+  laneIds?: Array<string | undefined>;
+  companion?: Omit<LayoutCompanion, "nodes">;
+  pmt?: Box;
+  pmt_lane?: Box;
   nodes: Record<string, Box>;
   edges: Point[][];
   edgeLabels: Array<Box | null>;
@@ -66,8 +87,6 @@ const itemH = l.nodeSizes.find((n: any) => n.kind === "object-in").height;
 const labelMaxW = { event: l.labelMaxWidth.event, ITEM: l.labelMaxWidth.item };
 const sizes: Record<string, [number, number]> = Object.fromEntries(l.nodeSizes.map((n: any) => [n.kind, [n.width, n.height]]));
 const activities = new Set(["task", "subprocess", "call"]);
-const appMinW = l.appBadge.minWidth;
-const appH = l.appBadge.height;
 const appOverlap = l.appBadge.overlap;
 const appChrome = l.appBadge.chrome;
 const appMargin = l.appBadge.margin;
@@ -115,12 +134,17 @@ function labelBox(text: string, size: number, maxW: number, bold = false): [numb
 // --- sizes ------------------------------------------------------------------
 
 function badgeSize(name: string, hostW: number): [number, number] {
-  const wanted = textWidth(name, l.appBadge.font, true) + appChrome;
-  const maxW = Math.max(appMinW, hostW - 2 * appMargin);
-  const w = Math.trunc(Math.min(maxW, Math.max(appMinW, Math.ceil(wanted))));
-  if (wanted <= w) return [w, appH];
-  const lines = wrapText(name, l.appBadge.font, w - appChrome, true).length;
-  return [w, Math.trunc(Math.max(appH, Math.ceil(lines * l.appBadge.font * policy.metrics.lineHeight + 8)))];
+  const { appBadge } = l;
+  if (!policy.classification.metadata && !l.reservedBands) {
+    const wanted = textWidth(name, appBadge.font, true) + appChrome;
+    const maxW = Math.max(appBadge.minWidth, hostW - 2 * appMargin);
+    const w = Math.trunc(Math.min(maxW, Math.max(appBadge.minWidth, Math.ceil(wanted))));
+    if (wanted <= w) return [w, appBadge.height];
+    const lines = wrapText(name, appBadge.font, w - appChrome, true).length;
+    return [w, Math.trunc(Math.max(appBadge.height, Math.ceil(lines * appBadge.font * policy.metrics.lineHeight + 8)))];
+  }
+  const { width, height } = measureApplication(name, hostW, policy);
+  return [Math.trunc(width), Math.trunc(height)];
 }
 
 function badgeMinHostWidth(name: string): number {
@@ -220,7 +244,16 @@ async function layoutProcess(
 ): Promise<ProcessLayout> {
   const originY = opts.originY ?? 0;
   const columns = opts.columns ?? "bpmn-io";
-  const lanes = proc.lanes ?? [];
+  const bands = policy.presentation.layout?.reservedBands ?? (policy.classification.metadata ? {
+    poolGap: layoutChannel, referenceInset: poolHeader, itemGap: groupGap, attachmentInset: 8,
+  } : undefined);
+  const lanes = bands
+    ? [...(proc.lanes ?? [])].sort((a, b) => Number(b.kind === "external") - Number(a.kind === "external"))
+    : proc.lanes ?? [];
+  const companion = bands ? proc.companion : undefined;
+  const referenceIds = new Set(companion?.nodes.map(n => n.label));
+  const externalIndex = bands ? lanes.findIndex(lane => lane.kind === "external") : -1;
+  const externalItems: string[] = [];
   const laneOf = new Map<string, number>();
   const kind = new Map<string, string>();
   const nodeOf = new Map<string, LayoutNode>();
@@ -233,12 +266,18 @@ async function layoutProcess(
       kind.set(lbl, kindOf(n));
       nodeOf.set(lbl, n);
       if (FLOW_TYPES.has(kind.get(lbl)!)) flowOrder.push(lbl);
+      if (li === externalIndex && ["port-in", "port-out"].includes(kind.get(lbl)!)) externalItems.push(lbl);
     }
   });
+  for (const n of companion?.nodes ?? []) {
+    kind.set(n.label, kindOf(n));
+    nodeOf.set(n.label, n);
+  }
   const flowSet = new Set(flowOrder);
-  const allConns = (proc.connections ?? []).filter((c) => laneOf.has(c.source) && laneOf.has(c.target));
-  const flow = allConns.filter((c) => (c.kind || "sequence") === "sequence" && flowSet.has(c.source) && flowSet.has(c.target));
-  const other = allConns.filter((c) => (c.kind || "sequence") !== "sequence");
+  const allConns = (proc.connections ?? []).filter((c) => nodeOf.has(c.source) && nodeOf.has(c.target));
+  const flowKind = (c: LayoutConnection): boolean => (c.kind || "sequence") === "sequence" || (!!bands && c.kind === "trigger");
+  const flow = allConns.filter((c) => flowKind(c) && flowSet.has(c.source) && flowSet.has(c.target));
+  const other = allConns.filter((c) => !flowKind(c));
 
   // columns: longest-path layering without back edges
   const succ = new Map<string, string[]>();
@@ -288,7 +327,8 @@ async function layoutProcess(
   }
   if (columns === "bpmn-io") {
     const cols = await bpmnioColumns(flowOrder.map((n) => nodeOf.get(n)!), flow.map((c) => [c.source, c.target]));
-    if (cols) {
+    if (cols && (!flow.some(c => c.kind === "trigger") || flow.every(c =>
+      back.has(key2(c.source, c.target)) || cols.get(c.source)! < cols.get(c.target)!))) {
       const used = [...new Set(cols.values())].sort((a, b) => a - b);
       rank = new Map(flowOrder.map((n) => [n, used.indexOf(cols.get(n)!)]));
     }
@@ -327,8 +367,9 @@ async function layoutProcess(
   const outs = new Map<string, string[]>();
   const loose = new Map<number, string[]>();
   const push = (m: Map<string, string[]>, k: string, v: string): void => void m.set(k, [...(m.get(k) ?? []), v]);
+  const externalIds = new Set(externalItems);
   for (const [lbl, nd] of nodeOf) {
-    if (!ARTIFACT_TYPES.has(kind.get(lbl)!)) continue;
+    if (!ARTIFACT_TYPES.has(kind.get(lbl)!) || referenceIds.has(lbl) || externalIds.has(lbl)) continue;
     const host = nd._task && rank.has(nd._task) ? nd._task : null;
     if (host === null) {
       loose.set(laneOf.get(lbl)!, [...(loose.get(laneOf.get(lbl)!) ?? []), lbl]);
@@ -401,7 +442,7 @@ async function layoutProcess(
     x += (colRight[c] ?? 0) + colGap;
   }
   const looseW = lanes.map((_, li) => (loose.get(li) ?? []).reduce((a, i) => a + blockW(i) + groupGap, 0));
-  const poolW = Math.trunc(Math.max(x - colGap + rightPad, contentX + (looseW.length ? Math.max(...looseW) : 0) + rightPad));
+  const basePoolWidth = Math.trunc(Math.max(x - colGap + rightPad, contentX + (looseW.length ? Math.max(...looseW) : 0) + rightPad));
 
   const rowUp = new Map<string, number>();
   const rowDown = new Map<string, number>();
@@ -414,6 +455,7 @@ async function layoutProcess(
   const rowCy = new Map<string, number>();
   const laneBoxes: Array<[string, Box]> = [];
   const looseY = new Map<number, number>();
+  let externalY = 0;
   let y = originY;
   lanes.forEach((lane, li) => {
     const top = y;
@@ -430,11 +472,15 @@ async function layoutProcess(
       looseY.set(li, y);
       y += Math.max(...ls.map((i) => (kind.get(i) !== "document" ? itemH(i) : size.get(i)![1]))) + fixedRowGap;
     }
+    if (li === externalIndex && externalItems.length) {
+      externalY = y;
+      y += Math.max(...externalItems.map(itemH)) + fixedRowGap;
+    }
     const h = Math.max(minLaneH, y - top);
     y = top + h;
-    laneBoxes.push([lane.name || "", box(poolHeader, top, poolW - poolHeader, h)]);
+    laneBoxes.push([lane.name || "", box(poolHeader, top, basePoolWidth - poolHeader, h)]);
   });
-  const pool = box(0, originY, poolW, Math.max(y - originY, minLaneH));
+  const pool = box(0, originY, basePoolWidth, Math.max(y - originY, minLaneH));
 
   const nodes: Record<string, Box> = {};
   const at = (id: string): Box => nodes[id] as Box;
@@ -499,10 +545,40 @@ async function layoutProcess(
     let xl = contentX;
     for (const i of items) {
       const bw = blockW(i);
-      if (kind.get(i) === "document") nodes[i] = box(xl, looseY.get(li)!, size.get(i)![0], size.get(i)![1]);
-      else placeItem(i, xl, looseY.get(li)!, bw);
+      const top = looseY.get(li)!;
+      if (kind.get(i) === "document") nodes[i] = box(xl, top, size.get(i)![0], size.get(i)![1]);
+      else placeItem(i, xl, top, bw);
       xl += bw + groupGap;
     }
+  }
+  let pmt: Box | undefined;
+  let pmt_lane: Box | undefined;
+  if (bands) {
+    const placeRow = (ids: Iterable<string>, minX: number, top: number, uniformHeight?: number): void => {
+      const desired = [...ids].map(id => {
+        const host = nodeOf.get(id)?._task;
+        return { id, left: host && at(host) ? cx(at(host)) - Math.floor(blockW(id) / 2) : minX };
+      }).sort((a, b) => a.left - b.left);
+      let left = minX;
+      for (const { id, left: wanted } of desired) {
+        left = Math.max(left, wanted);
+        placeItem(id, left, top, blockW(id));
+        if (uniformHeight !== undefined) nodes[id]!.h = uniformHeight;
+        pool.w = Math.max(pool.w, left + blockW(id) + rightPad);
+        left += blockW(id) + bands.itemGap;
+      }
+    };
+    placeRow(externalItems, contentX, externalY);
+    if (companion) {
+      const height = Math.max(0, ...[...referenceIds].map(id => size.get(id)![1]));
+      const top = pool.y + pool.h + bands.poolGap;
+      const left = pool.x + bands.referenceInset;
+      placeRow(referenceIds, left + leftPad, top + layoutChannel, height);
+      pool.w = Math.max(pool.w, left + leftPad + rightPad);
+      pmt = box(pool.x, top, pool.w, Math.max(minLaneH, layoutChannel + height + fixedRowGap));
+      pmt_lane = box(left, top, pool.w - bands.referenceInset, pmt.h);
+    }
+    for (const [, lane] of laneBoxes) lane.w = pool.w - poolHeader;
   }
 
   // flows
@@ -571,15 +647,56 @@ async function layoutProcess(
       edgeLabels.push(null);
       continue;
     }
+    if (bands && c.kind === "neutral") {
+      const pts = neutralLink(s, t);
+      edges.push(pts);
+      const [w, h] = c.label ? labelBox(c.label, labelFont, 120) : [0, 0];
+      const [a, b] = pts;
+      edgeLabels.push(c.label ? box(Math.floor((a![0] + b![0] - w) / 2), Math.floor((a![1] + b![1] - h) / 2), w, h) : null);
+      continue;
+    }
     const srcIsItem = ARTIFACT_TYPES.has(kind.get(c.source)!);
     const [artN, actN] = srcIsItem ? [c.source, c.target] : [c.target, c.source];
     const own = nodeOf.get(artN)!._task === actN;
-    let pts = link(artN, actN, at(artN), at(actN), kind, apps, colX, colLeft, rank, own);
+    const col = rank.get(actN);
+    const ptsFromArtifact = bands && col !== undefined && (referenceIds.has(artN) || externalIds.has(artN))
+      ? reservedLink(at(artN), at(actN), gapX(col), bands.attachmentInset, referenceIds.has(artN))
+      : link(artN, actN, at(artN), at(actN), kind, apps, colX, colLeft, rank, own);
+    let pts = ptsFromArtifact;
     if (!srcIsItem) pts = [...pts].reverse();
     edges.push(pts);
     edgeLabels.push(null);
   }
-  return { pool, lanes: laneBoxes, nodes, edges, edgeLabels, connections: [...flow, ...other], apps, labels };
+  const companionIdentity = companion && {
+    kind: companion.kind, participantId: companion.participantId, processId: companion.processId, laneId: companion.laneId, name: companion.name,
+  };
+  return {
+    pool, lanes: laneBoxes, ...(bands && lanes.some(lane => lane.id !== undefined) ? { laneIds: lanes.map(lane => lane.id) } : {}),
+    ...(companionIdentity && pmt && pmt_lane ? { companion: companionIdentity, pmt, pmt_lane } : {}),
+    nodes, edges, edgeLabels, connections: [...flow, ...other], apps, labels,
+  };
+}
+
+function neutralLink(source: Box, target: Box): Point[] {
+  const dx = cx(target) - cx(source);
+  const dy = cy(target) - cy(source);
+  const dock = (shape: Box, x: number, y: number): Point => {
+    const scale = Math.min(shape.w / (2 * Math.abs(x)), shape.h / (2 * Math.abs(y)));
+    return Number.isFinite(scale)
+      ? [Math.round(cx(shape) + x * scale), Math.round(cy(shape) + y * scale)]
+      : [cx(shape), shape.y];
+  };
+  return [dock(source, dx, dy), dock(target, -dx, -dy)];
+}
+
+function reservedLink(artifact: Box, host: Box, gapX: number, inset: number, reference: boolean): Point[] {
+  const x = cx(artifact);
+  const attach = host.x + Math.min(host.w, inset);
+  const a = reference ? artifact.y : artifact.y + artifact.h;
+  const h = reference ? host.y + host.h : host.y;
+  const from = a + (reference ? -6 : 6);
+  const to = h + (reference ? 6 : -6);
+  return [[x, a], [x, from], [gapX, from], [gapX, to], [attach, to], [attach, h]];
 }
 
 function itemAttach(act: Box, app: Box | undefined): [number, number, number] {

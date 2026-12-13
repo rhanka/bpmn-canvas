@@ -26,14 +26,34 @@ export interface PolicyMetrics {
   readonly license: string;
   readonly attribution: string;
 }
+export interface ProcessMetadataPolicy {
+  readonly kindPath: readonly string[];
+  readonly actorPath: readonly string[];
+  readonly labelPath: readonly string[];
+  readonly external: string;
+  readonly role: string;
+  readonly reference: string;
+}
+export interface ReservedBandGeometry {
+  readonly poolGap: number;
+  readonly referenceInset: number;
+  readonly itemGap: number;
+  readonly attachmentInset: number;
+}
 export interface BusinessPolicy {
   readonly policyVersion: string;
   readonly id: string;
-  readonly classification: { readonly annotationRoles: readonly AnnotationRole[]; readonly insertSeparator: string };
+  readonly classification: {
+    readonly annotationRoles: readonly AnnotationRole[];
+    readonly insertSeparator: string;
+    readonly metadata?: ProcessMetadataPolicy;
+  };
   readonly attachment: { readonly applicationHost: { readonly type: string; readonly mode: "exact" | "assignable" }; readonly nonActivityHost: "preserve-report" };
   readonly metrics: PolicyMetrics;
   readonly navigation: { readonly mode: "called-element" | "legacy-default" | "legacy-rules"; readonly rules?: readonly string[] };
-  readonly presentation: Readonly<Record<string, any>>;
+  readonly presentation: Readonly<Record<string, any>> & {
+    readonly layout?: Readonly<Record<string, any>> & { readonly reservedBands?: ReservedBandGeometry };
+  };
   readonly exportFacts: { readonly descriptorId: string; readonly extensionType: string; readonly namespaceFamily: string; readonly properties: Readonly<Record<string, string>> };
 }
 
@@ -51,9 +71,10 @@ export function roleLabel(text: string | undefined, policy?: BusinessPolicy, lay
   const rule = annotationRole(text, policy);
   if (!rule) return text ?? "";
   let value = text ?? "";
-  if (rule.trim === "ecma262-2024-start") value = layout ? value.trim() : value.trimStart();
+  const preserveLines = layout && rule.role === "application" && !!policy?.classification.metadata;
+  if (rule.trim === "ecma262-2024-start") value = layout && !preserveLines ? value.trim() : value.trimStart();
   value = value.slice(rule.prefix.length);
-  value = layout ? value.trim() : value.trimStart();
+  value = preserveLines ? value.replace(/^[^\S\r\n]+/, "") : layout ? value.trim() : value.trimStart();
   return rule.labelCase === "upper" ? fullUppercase(value) : value;
 }
 

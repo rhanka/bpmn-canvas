@@ -11,7 +11,7 @@ import { getMid } from "diagram-js/lib/layout/LayoutUtil.js";
 
 import type { BpmnCanvasLayoutService } from "../contracts.js";
 import { hasApplicationRole } from "../annotations.js";
-import { parseProcesses } from "../processModel.js";
+import { parseProcessesForCollaboration } from "../processModel.js";
 import { boundaryChanges } from "./boundary.js";
 import { layoutProcess, type Box, type LayoutProcessInput, type Point, type ProcessLayout } from "../swimlaneLayout.js";
 
@@ -27,6 +27,8 @@ const CONN_TYPES: Record<string, string[]> = {
   "sequence": ["bpmn:SequenceFlow"],
   "data": ["bpmn:DataInputAssociation", "bpmn:DataOutputAssociation"],
   "document": ["bpmn:Association"],
+  "trigger": ["bpmn:Association"],
+  "neutral": ["bpmn:Association"],
 };
 
 /**
@@ -42,10 +44,19 @@ export function layoutChanges(registry: El, participant: El, lay: ProcessLayout,
     .getAll()
     .filter((e: El) => e.type === "bpmn:Lane" && e.parent === participant)
     .sort((a: El, b: El) => a.y - b.y);
-  lanes.forEach((lane: El, i: number) => {
-    const b = lay.lanes[i];
-    if (b) changes.push({ element: lane, bounds: move(b[1]) });
+  lay.lanes.forEach(([, bounds], i) => {
+    const id = lay.laneIds?.[i];
+    const lane = id ? registry.get(id) : lay.laneIds ? undefined : lanes[i];
+    if (lane) changes.push({ element: lane, bounds: move(bounds) });
+    else if (id) missing.push(id);
   });
+  if (lay.companion && lay.pmt && lay.pmt_lane) {
+    for (const [id, bounds] of [[lay.companion.participantId, lay.pmt], [lay.companion.laneId, lay.pmt_lane]] as const) {
+      const element = registry.get(id);
+      if (element) changes.push({ element, bounds: move(bounds) });
+      else missing.push(id);
+    }
+  }
   for (const [id, b] of Object.entries(lay.nodes)) {
     const el = registry.get(id);
     if (!el) {
@@ -57,6 +68,8 @@ export function layoutChanges(registry: El, participant: El, lay: ProcessLayout,
     if (lb && el.label) changes.push({ element: el.label, bounds: move(lb) });
   }
   // [LX-MK-2] annotations are stored where the annotated render draws the box.
+  const groupedApps = !!policy?.classification.metadata;
+  const placedApps = new Set<string>();
   for (const [hostId, a] of Object.entries(lay.apps)) {
     const host = registry.get(hostId);
     const t = lay.nodes[hostId];
@@ -66,9 +79,10 @@ export function layoutChanges(registry: El, participant: El, lay: ProcessLayout,
     for (const link of links) {
       const ann = link.source === host ? link.target : link.source;
       if (ann?.type !== "bpmn:TextAnnotation" || !hasApplicationRole(ann.businessObject?.text, policy)) continue;
-      const ab = move({ ...a, x: a.x + i * (a.w + layoutPolicy(policy).appBadge.gap) });
+      const ab = move({ ...a, x: groupedApps ? a.x : a.x + i * (a.w + layoutPolicy(policy).appBadge.gap) });
       i += 1;
-      changes.push({ element: ann, bounds: ab });
+      if (!groupedApps || !placedApps.has(ann.id)) changes.push({ element: ann, bounds: ab });
+      placedApps.add(ann.id);
       const x = ab.x + Math.floor(ab.w / 2);
       const tb = move(t);
       const pts: Point[] = [[x, ab.y], [x, tb.y + tb.h - layoutPolicy(policy).appBadge.linkInset]];
@@ -79,17 +93,27 @@ export function layoutChanges(registry: El, participant: El, lay: ProcessLayout,
   for (const el of registry.getAll()) {
     if (el.waypoints && el.source && el.target) connByEnds.set(`${el.source.id}\u0000${el.target.id}\u0000${el.type}`, el);
   }
+  const routed = new Set<string>();
   lay.connections.forEach((c, i) => {
     const pts = lay.edges[i];
     if (!pts?.length) return;
-    const el = (CONN_TYPES[c.kind || "sequence"] ?? [])
+    const types = CONN_TYPES[c.kind || "sequence"] ?? [];
+    const keyed = policy?.classification.metadata && c.id;
+    const el = keyed ? registry.get(keyed) : types
       .map((t) => connByEnds.get(`${c.source}\u0000${c.target}\u0000${t}`) ?? connByEnds.get(`${c.target}\u0000${c.source}\u0000${t}`))
       .find(Boolean);
-    if (!el) {
+    if (!el?.waypoints) {
       missing.push(`${c.source}->${c.target}`);
       return;
     }
     const forward = el.source?.id === c.source;
+    if (keyed) {
+      // A multi-source input association projects several links for one visible edge.
+      const source = forward ? c.source : c.target;
+      const target = forward ? c.target : c.source;
+      if (el.source?.id !== source || el.target?.id !== target || routed.has(el.id)) return;
+      routed.add(el.id);
+    }
     const moved = pts.map(([x, y]) => [x + dx, y + dy] as Point);
     changes.push({ element: el, waypoints: forward ? moved : [...moved].reverse() });
     const lb = lay.edgeLabels[i];
@@ -99,16 +123,31 @@ export function layoutChanges(registry: El, participant: El, lay: ProcessLayout,
 }
 
 /** Layout input of every participant's process, read from the diagram XML. */
-export function processesByParticipant(xml: string, registry: El, policy?: BusinessPolicy): Array<{ participant: El; proc: LayoutProcessInput }> {
-  const parsed = new Map(parseProcesses(xml, policy).map((p) => [p.id, p.proc]));
+export function processesByParticipant(xml: string, registry: El, policy?: BusinessPolicy, collaborationId?: string): Array<{ participant: El; proc: LayoutProcessInput }> {
+  const parsed = new Map(parseProcessesForCollaboration(xml, policy, collaborationId).map((p) => [p.id, p.proc]));
   return registry
     .getAll()
     .filter((e: El) => e.type === "bpmn:Participant" && e.businessObject?.processRef)
     .map((participant: El) => ({ participant, proc: parsed.get(participant.businessObject.processRef.id) }))
-    .filter((x: { proc?: LayoutProcessInput }) => x.proc) as Array<{ participant: El; proc: LayoutProcessInput }>;
+    .filter(({ participant, proc }: { participant: El; proc?: LayoutProcessInput }) =>
+      proc && (!proc.participantId || proc.participantId === participant.id)) as Array<{ participant: El; proc: LayoutProcessInput }>;
 }
 
 const sameBounds = (el: El, b: Box): boolean => el.x === b.x && el.y === b.y && el.width === b.w && el.height === b.h;
+function hasNestedLanes(container: El): boolean {
+  return (container.laneSets ?? []).some((set: El) =>
+    (set.lanes ?? []).some((lane: El) => (lane.childLaneSet?.lanes?.length ?? 0) >= 1)) ||
+    (container.flowElements ?? []).some(hasNestedLanes);
+}
+
+function sameLayoutBounds(el: El, bounds: Box, configured: boolean): boolean {
+  if (configured && el.type === "label") {
+    // The importer fits the live label to its font metrics, while retaining its saved DI.
+    const stored = getDi(el.labelTarget)?.label?.bounds;
+    return !!stored && sameBounds(stored, bounds);
+  }
+  return sameBounds(el, bounds);
+}
 const sameWaypoints = (el: El, pts: Point[]): boolean => {
   const cur: Array<{ x: number; y: number }> = el.waypoints ?? [];
   return cur.length === pts.length && pts.every(([x, y], i) => cur[i]?.x === x && cur[i]?.y === y);
@@ -270,7 +309,12 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
 
     const changes: LayoutChange[] = [];
     const missing: string[] = [];
-    for (const { participant, proc } of processesByParticipant(xml, this.registry, this.businessPolicy)) {
+    const configured = !!this.businessPolicy?.classification.metadata;
+    const activeRoot = configured ? this.bpmnjs.get("canvas").getRootElement() : undefined;
+    const collaborationId = activeRoot?.type === "bpmn:Collaboration" ? activeRoot.businessObject.id : undefined;
+    for (const { participant, proc } of processesByParticipant(xml, this.registry, this.businessPolicy, collaborationId)) {
+      // The flat layout cannot resize a parent lane while preserving its nested lanes.
+      if (configured && hasNestedLanes(participant.businessObject.processRef)) continue;
       const lay = await layoutProcess(proc, {}, this.businessPolicy);
       if (!alive()) throw abortError();
       changes.push(...layoutChanges(this.registry, participant, lay, missing, this.businessPolicy));
@@ -282,7 +326,9 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
       ? [...new Set<El>([...this.registry.getAll().filter((e: El) => e.type === "bpmn:MessageFlow" && e.source && e.target), ...boundary.reroute])]
       : [];
     const placed = new Set<string>([...changes.map((c) => ownerId(c.element)), ...reroute.map((e: El) => e.id)]);
-    const effective = changes.filter((c) => (c.bounds ? !sameBounds(c.element, c.bounds) : c.waypoints ? !sameWaypoints(c.element, c.waypoints) : false));
+    const effective = changes.filter((c) => c.bounds
+      ? !sameLayoutBounds(c.element, c.bounds, configured)
+      : c.waypoints ? !sameWaypoints(c.element, c.waypoints) : false);
     const changed = new Set(effective.map((c) => ownerId(c.element))).size;
 
     // Nothing is dropped silently: every shape or connection that was not laid out is listed.

@@ -23,8 +23,24 @@
       "required": ["annotationRoles", "insertSeparator"],
       "properties": {
         "annotationRoles": { "type": "array", "minItems": 0, "maxItems": 2, "items": { "$ref": "#/$defs/annotationRole" } },
-        "insertSeparator": { "type": "string" }
+        "insertSeparator": { "type": "string" },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kindPath", "actorPath", "labelPath", "external", "role", "reference"],
+          "properties": {
+            "kindPath": { "$ref": "#/$defs/documentationPath" },
+            "actorPath": { "$ref": "#/$defs/documentationPath" },
+            "labelPath": { "$ref": "#/$defs/documentationPath" },
+            "external": { "type": "string", "minLength": 1 },
+            "role": { "type": "string", "minLength": 1 },
+            "reference": { "type": "string", "minLength": 1 }
+          }
+        }
       }
+    },
+    "documentationPath": {
+      "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }
     },
     "annotationRole": {
       "type": "object",
@@ -232,7 +248,18 @@
           }
         },
         "laneHeaderWidth": { "$ref": "#/$defs/size" },
-        "poolStrip": { "$ref": "#/$defs/size" }
+        "poolStrip": { "$ref": "#/$defs/size" },
+        "reservedBands": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["poolGap", "referenceInset", "itemGap", "attachmentInset"],
+          "properties": {
+            "poolGap": { "$ref": "#/$defs/size" },
+            "referenceInset": { "$ref": "#/$defs/size" },
+            "itemGap": { "$ref": "#/$defs/size" },
+            "attachmentInset": { "$ref": "#/$defs/size" }
+          }
+        }
       }
     },
     "exportStyles": {

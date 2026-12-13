@@ -5,7 +5,7 @@ import { annotationRole, roleLabel, applicationHost, type BusinessPolicy } from 
 // (labels may repeat in the editor); `text` carries the displayed name used for sizing.
 // Needs a DOM `DOMParser`: it runs in the browser, never at import time.
 
-import { ARTIFACT_TYPES, FLOW_TYPES, type LayoutConnection, type LayoutNode, type LayoutProcessInput } from "./swimlaneLayout.js";
+import { ARTIFACT_TYPES, FLOW_TYPES, type LayoutCompanion, type LayoutConnection, type LayoutLane, type LayoutNode, type LayoutProcessInput } from "./swimlaneLayout.js";
 
 const FLOW_TAG: Record<string, [string, string | null]> = {
   startEvent: ["start", null],
@@ -29,20 +29,91 @@ type N = LayoutNode & { _pending?: boolean };
 const local = (el: Element): string => el.localName;
 const kids = (el: Element, name: string): Element[] => [...el.children].filter((c) => local(c) === name);
 const tOf = (n: LayoutNode): string => (n.type || "task").trim().toLowerCase();
+const idOf = (el: Element): string => el.getAttribute("id") ?? "";
+const isPort = (node: LayoutNode): boolean => ["port-in", "port-out"].includes(tOf(node));
+
+function metadataText(el: Element, path: readonly string[]): string | undefined {
+  for (const documentation of kids(el, "documentation")) {
+    let value: unknown;
+    try {
+      value = JSON.parse(documentation.textContent ?? "");
+    } catch {
+      continue;
+    }
+    for (const key of path) {
+      value = value && typeof value === "object" && Object.hasOwn(value, key)
+        ? (value as Record<string, unknown>)[key] : undefined;
+    }
+    if (typeof value === "string") return value;
+  }
+}
+
+function processOwner(el: Element | undefined): Element | null {
+  for (let parent = el?.parentElement; parent; parent = parent.parentElement) {
+    if (local(parent) === "process") return parent;
+  }
+  return null;
+}
 
 export type ParsedProcess = { id: string; proc: LayoutProcessInput };
 
 /** Every process of a BPMN XML, parsed like the agent's bpmn_xml_to_process_list. */
 export function parseProcesses(xml: string, policy?: BusinessPolicy): ParsedProcess[] {
+  return parseProcessesForCollaboration(xml, policy);
+}
+
+export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string): ParsedProcess[] {
   if (typeof DOMParser === "undefined") throw new Error("parseProcesses needs a DOM (DOMParser)");
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   const roots = [...doc.documentElement.children];
   // bpmn-js keeps annotations / associations moved or created on a
   // collaboration diagram in the collaboration (bpmn_edit does the same).
-  const collab = roots
-    .filter((c) => local(c) === "collaboration")
+  const collaborations = roots.filter((c) => local(c) === "collaboration");
+  const collab = collaborations
     .flatMap((c) => [...c.children].filter((a) => local(a) === "textAnnotation" || local(a) === "association"));
-  return roots.filter((c) => local(c) === "process").map((p) => ({ id: p.getAttribute("id") ?? "", proc: parseProcess(p, collab, policy) }));
+  const processes = roots.filter((c) => local(c) === "process");
+  const metadata = policy?.classification.metadata;
+  if (!metadata) return processes.map(p => ({ id: idOf(p), proc: parseProcess(p, collab, policy) }));
+
+  const byId = new Map(processes.map(p => [idOf(p), p]));
+  const participants = new Map<Element, Element>();
+  const companions = new Map<Element, LayoutCompanion>();
+  const paired = new Set<Element>();
+  for (const collaboration of collaborations) {
+    if (collaborationId !== undefined && idOf(collaboration) !== collaborationId) continue;
+    const pools = kids(collaboration, "participant").flatMap(participant => {
+      const process = byId.get(participant.getAttribute("processRef") ?? "");
+      if (!process) return [];
+      participants.set(process, participant);
+      return [{ participant, process }];
+    });
+    if (pools.length !== 2) continue;
+    const reference = pools.find(({ process }) => metadataText(process, metadata.kindPath) === metadata.reference);
+    const main = pools.find(({ process }) => metadataText(process, metadata.kindPath) !== metadata.reference);
+    if (!reference || !main) continue;
+    const { process, participant } = reference;
+    const laneSets = kids(process, "laneSet");
+    const lanes = laneSets.flatMap(set => kids(set, "lane"));
+    const executable = process.getAttribute("isExecutable")?.trim();
+    if (laneSets.length !== 1 || lanes.length !== 1 || executable === "true" || executable === "1" ||
+        [...process.children].some(el => !["documentation", "extensionElements", "laneSet"].includes(local(el)))) continue;
+    const [lane] = lanes;
+    if (!lane || metadataText(lane, metadata.kindPath) !== metadata.reference ||
+        kids(lane, "flowNodeRef").length ||
+        kids(lane, "childLaneSet").some(set => kids(set, "lane").length >= 1)) continue;
+    companions.set(main.process, {
+      kind: "reference", participantId: idOf(participant), processId: idOf(process), laneId: idOf(lane),
+      name: participant.getAttribute("name") ?? "", nodes: [],
+    });
+    paired.add(process);
+  }
+  return processes.filter(p => !paired.has(p) && (collaborationId === undefined || participants.has(p))).map(p => {
+    const participant = participants.get(p);
+    const artifacts = participant?.parentElement ? [...participant.parentElement.children].filter(
+      el => local(el) === "textAnnotation" || local(el) === "association",
+    ) : [];
+    return { id: idOf(p), proc: parseProcess(p, artifacts, policy, participant, companions.get(p)) };
+  });
 }
 
 function processArtifacts(procEl: Element, collab: Element[]): Element[] {
@@ -63,7 +134,8 @@ function processArtifacts(procEl: Element, collab: Element[]): Element[] {
   return collab.filter((a) => keep.has(a.getAttribute("id")));
 }
 
-function parseProcess(procEl: Element, collab: Element[] = [], policy?: BusinessPolicy): LayoutProcessInput {
+function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolicy, participant?: Element, companion?: LayoutCompanion): LayoutProcessInput {
+  const metadata = policy?.classification.metadata;
   const all = [procEl, ...procEl.getElementsByTagName("*")];
   for (const art of processArtifacts(procEl, collab)) all.push(art, ...art.getElementsByTagName("*"));
   const byId = new Map<string, Element>();
@@ -78,7 +150,7 @@ function parseProcess(procEl: Element, collab: Element[] = [], policy?: Business
   for (const [id, el] of byId) {
     const t = local(el);
     if (t === "textAnnotation") {
-      const text = el.textContent ?? "";
+      const text = metadata ? kids(el, "text")[0]?.textContent ?? "" : el.textContent ?? "";
       const role = annotationRole(text, policy)?.role;
       if (role === "application") apps.set(id, roleLabel(text, policy, true));
       else if (role === "document") {
@@ -98,32 +170,74 @@ function parseProcess(procEl: Element, collab: Element[] = [], policy?: Business
     const tag = byId.get(id)?.localName ?? "";
     return applicationHost({ $type: "bpmn:" + tag.charAt(0).toUpperCase() + tag.slice(1) }, policy);
   };
-  const laneNames: string[] = [];
-  const laneMembers = new Map<string, number>();
-  for (const laneSet of procEl.getElementsByTagName("*")) {
-    if (local(laneSet) !== "laneSet") continue;
-    for (const lane of kids(laneSet, "lane")) {
-      laneNames.push(lane.getAttribute("name") || lane.getAttribute("id") || "");
-      for (const ref of kids(lane, "flowNodeRef")) {
-        const r = (ref.textContent ?? "").trim();
-        if (byId.has(r)) laneMembers.set(r, laneNames.length - 1);
-      }
-    }
+  if (metadata) for (const [id, node] of nodes) {
+    const actor = metadataText(byId.get(id)!, metadata.actorPath);
+    if (actor !== undefined) node.actor = actor;
   }
-  if (!laneNames.length) laneNames.push("Lane 1");
+  const lanes: LayoutLane[] = [];
+  const laneMembers = new Map<string, number>();
+  const laneElements = [...procEl.getElementsByTagName("*")].filter(el => local(el) === "laneSet").flatMap(set => kids(set, "lane"));
+  const laneKind = (lane: Element): LayoutLane["kind"] => {
+    if (!metadata) return;
+    const kind = metadataText(lane, metadata.kindPath);
+    if (kind === metadata.external) return "external";
+    if (kind === metadata.role) return "role";
+  };
+  if (metadata) laneElements.sort((a, b) => Number(laneKind(b) === "external") - Number(laneKind(a) === "external"));
+  for (const lane of laneElements) {
+    const kind = laneKind(lane);
+    for (const ref of kids(lane, "flowNodeRef")) {
+      const r = (ref.textContent ?? "").trim();
+      if (byId.has(r)) laneMembers.set(r, lanes.length);
+    }
+    lanes.push({ name: lane.getAttribute("name") || idOf(lane), nodes: [], ...(metadata && idOf(lane) ? { id: idOf(lane) } : {}), ...(kind ? { kind } : {}) });
+  }
+  if (!lanes.length) lanes.push({ name: "Lane 1", nodes: [] });
+  const external = lanes.findIndex(lane => lane.kind === "external");
+  const fallbackLane = Math.max(0, lanes.findIndex(lane => lane.kind !== "external"));
+  const externalCall = (id: string): boolean => external !== -1 && laneMembers.get(id) === external && nodes.get(id)?.type === "call";
   const conns: LayoutConnection[] = [];
+  const triggerCalls = new Set<string>();
+  const diagnostics: NonNullable<LayoutProcessInput["diagnostics"]> = [];
+  const projectedApps = new Map<string, Map<string, string>>();
+  const attachApp = (host: string, annotation: string): void => {
+    if (!metadata) {
+      nodes.get(host)!.application = apps.get(annotation) ?? null;
+      return;
+    }
+    const group = projectedApps.get(host) ?? new Map<string, string>();
+    group.set(annotation, apps.get(annotation)!);
+    projectedApps.set(host, group);
+  };
   for (const [id, el] of byId) {
     const t = local(el);
     if (t === "sequenceFlow") {
       const s = el.getAttribute("sourceRef") ?? "";
       const g = el.getAttribute("targetRef") ?? "";
+      if (metadata && (!nodes.has(s) || !nodes.has(g) || processOwner(byId.get(s)) !== procEl ||
+          processOwner(byId.get(g)) !== procEl || !FLOW_TYPES.has(tOf(nodes.get(s)!)) || !FLOW_TYPES.has(tOf(nodes.get(g)!)) ||
+          nodes.get(s)?.type === "end" || nodes.get(g)?.type === "start")) {
+        diagnostics.push({ code: "invalid-sequence", severity: "warn", id, source: s, target: g });
+        continue;
+      }
       if (nodes.has(s) && nodes.has(g)) conns.push({ id, source: s, target: g, kind: "sequence", ...(el.getAttribute("name") ? { label: el.getAttribute("name") } : {}) });
     } else if (t === "association") {
       const s = el.getAttribute("sourceRef") ?? "";
       const g = el.getAttribute("targetRef") ?? "";
-      if (apps.has(s) && nodes.has(g) && eligible(g)) nodes.get(g)!.application = apps.get(s) ?? null;
-      else if (apps.has(g) && nodes.has(s) && eligible(s)) nodes.get(s)!.application = apps.get(g) ?? null;
-      else if (nodes.has(s) && nodes.has(g) && (docIds.has(s) || docIds.has(g))) conns.push({ id, source: s, target: g, kind: "document" });
+      if (apps.has(s) && nodes.has(g) && eligible(g)) attachApp(g, s);
+      else if (apps.has(g) && nodes.has(s) && eligible(s)) attachApp(s, g);
+      else if (nodes.has(s) && nodes.has(g)) {
+        const direction = el.getAttribute("associationDirection") ?? "None";
+        const label = metadata && metadataText(el, metadata.labelPath);
+        const kind = metadata && direction === "None" ? "neutral"
+          : docIds.has(s) || docIds.has(g) ? "document"
+          : metadata && direction === "One" && ((nodes.get(s)?.type === "call" && nodes.get(g)?.type === "start") ||
+              (nodes.get(s)?.type === "end" && nodes.get(g)?.type === "call")) ? "trigger"
+          : metadata && direction === "One" && ((externalCall(s) && nodes.get(g)?.type === "port-in") ||
+              (nodes.get(s)?.type === "port-out" && externalCall(g))) ? "data" : undefined;
+        if (kind) conns.push({ id, source: s, target: g, kind, ...(label === undefined ? {} : { label }) });
+        if (kind === "trigger") triggerCalls.add(nodes.get(s)?.type === "call" ? s : g);
+      }
     } else if (t === "dataInputAssociation" || t === "dataOutputAssociation") {
       const owner = el.parentElement && ACTIVITY_TAGS.has(local(el.parentElement)) ? el.parentElement.getAttribute("id") : null;
       if (!owner || !nodes.has(owner)) continue;
@@ -140,7 +254,9 @@ function parseProcess(procEl: Element, collab: Element[] = [], policy?: Business
         }
       }
     }
-    void id;
+  }
+  for (const [host, group] of projectedApps) {
+    nodes.get(host)!.application = [...apps.keys()].filter(id => group.has(id)).map(id => group.get(id)).join("\n");
   }
   for (const n of nodes.values()) delete n._pending;
   // lanes: members by flowNodeRef, items / documents in their activity's lane
@@ -158,34 +274,52 @@ function parseProcess(procEl: Element, collab: Element[] = [], policy?: Business
       taskLane.set(art, laneMembers.get(other) ?? 0);
     }
   }
-  const lanes = laneNames.map((n) => ({ name: n, nodes: [] as LayoutNode[] }));
-  for (const [id, n] of nodes) lanes[laneMembers.get(id) ?? taskLane.get(id) ?? 0]?.nodes.push(n);
   const proc: LayoutProcessInput = { name: procEl.getAttribute("name") || procEl.getAttribute("id") || "", lanes, connections: conns };
-  normalize(proc);
+  if (participant) proc.participantId = idOf(participant);
+  if (companion) proc.companion = companion;
+  for (const [id, n] of nodes) {
+    if (companion && docIds.has(id)) {
+      companion.nodes.push(n);
+      continue;
+    }
+    const member = laneMembers.get(id);
+    const li = metadata && external !== -1 && isPort(n) ? external : member ?? taskLane.get(id) ?? fallbackLane;
+    lanes[li]?.nodes.push(n);
+    if (metadata && ((li === external && FLOW_TYPES.has(tOf(n)) && n.type !== "call") ||
+        (li !== external && triggerCalls.has(id)))) {
+      diagnostics.push({ code: "reserved-lane", severity: "warn", id, laneId: lanes[li]?.id, ...(n.actor === undefined ? {} : { actor: n.actor }) });
+    }
+  }
+  if (metadata && external !== -1) lanes[external]!.nodes.sort((a, b) => Number(isPort(b)) - Number(isPort(a)));
+  normalize(proc, !!metadata);
   reportAttachmentHosts(proc);
+  proc.diagnostics!.push(...diagnostics);
   return proc;
 }
 
 /** annotated_model.normalize: connection kinds, item types by direction, _task / _dir. */
-export function normalize(proc: LayoutProcessInput): LayoutProcessInput {
+export function normalize(proc: LayoutProcessInput, configured = false): LayoutProcessInput {
   const nodes = new Map<string, LayoutNode>();
   for (const lane of proc.lanes) for (const n of lane.nodes) if (!nodes.has(n.label)) nodes.set(n.label, n);
+  for (const n of proc.companion?.nodes ?? []) nodes.set(n.label, n);
+  const external = new Set(proc.lanes.filter(lane => lane.kind === "external").flatMap(lane => lane.nodes.map(node => node.label)));
   for (const c of proc.connections) {
     const s = nodes.get(c.source);
     const t = nodes.get(c.target);
     if (!s || !t) continue;
     const ts = tOf(s);
     const tt = tOf(t);
+    if (c.kind === "trigger" || c.kind === "neutral") continue;
     const kind = tt === "document" || ts === "document" ? "document" : ARTIFACT_TYPES.has(tt) || ARTIFACT_TYPES.has(ts) ? "data" : "sequence";
     c.kind = kind;
     if (kind === "sequence") continue;
     const [art, act, dir] = ARTIFACT_TYPES.has(tt) ? [t, s, "out"] : [s, t, "in"];
     if (!FLOW_TYPES.has(tOf(act))) continue;
     const a = tOf(art);
-    if (a === "object-in") art.type = dir === "out" ? "object-out" : "object-in";
-    else if (a === "port-in") art.type = dir === "out" ? "port-out" : "port-in";
-    if (art._task === undefined) art._task = act.label;
-    if (art._dir === undefined) art._dir = kind === "document" ? "doc" : dir;
+    if (!configured && a === "object-in") art.type = dir === "out" ? "object-out" : "object-in";
+    else if (!configured && a === "port-in") art.type = dir === "out" ? "port-out" : "port-in";
+    if (art._task === undefined || (configured && external.has(art._task) && !external.has(act.label))) art._task = act.label;
+    if (art._dir === undefined) art._dir = kind === "document" ? "doc" : configured && isPort(art) ? (a === "port-in" ? "in" : "out") : dir;
   }
   for (const n of nodes.values()) {
     const a = tOf(n);
@@ -199,10 +333,10 @@ export function normalize(proc: LayoutProcessInput): LayoutProcessInput {
 }
 
 export function reportAttachmentHosts(proc: LayoutProcessInput): void {
-  const nodes = new Map(proc.lanes.flatMap(lane => lane.nodes).map(node => [node.label, node]));
+  const nodes = new Map([...proc.lanes.flatMap(lane => lane.nodes), ...proc.companion?.nodes ?? []].map(node => [node.label, node]));
   const diagnostics: any[] = [];
   for (const connection of proc.connections) {
-    if (connection.kind === "sequence") continue;
+    if (connection.kind !== "data" && connection.kind !== "document") continue;
     const source = nodes.get(connection.source), target = nodes.get(connection.target);
     if (!source || !target) continue;
     const sourceArtifact = ARTIFACT_TYPES.has(tOf(source));

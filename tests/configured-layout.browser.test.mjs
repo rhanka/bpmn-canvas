@@ -1,0 +1,163 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+import { runInBrowser } from "./browser/harness.mjs";
+import { parseProcesses } from "../dist/layout/index.js";
+import { cases, diagram, policy } from "./fixtures/configured-layout/fixture.mjs";
+
+globalThis.DOMParser = new JSDOM().window.DOMParser;
+
+function semantics(xml) {
+  const doc = new DOMParser().parseFromString(xml, "text/xml");
+  for (const diagram of doc.getElementsByTagNameNS("*", "BPMNDiagram")) diagram.remove();
+  return new domSerializer().serializeToString(doc);
+}
+
+const domSerializer = new JSDOM().window.XMLSerializer;
+
+test("a multi-source input association keeps the route for its displayed source", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const name = "LX-Multiple";
+  const multi = diagram(cases.external)
+    .replace('<dataOutput id="LX-O"', '<dataInput id="LX-I2" name="LX-I2"/><dataOutput id="LX-O"')
+    .replace("</inputSet>", "<dataInputRefs>LX-I2</dataInputRefs></inputSet>")
+    .replace("<sourceRef>LX-I</sourceRef>", "<sourceRef>LX-I</sourceRef><sourceRef>LX-I2</sourceRef>")
+    .replace("</di:BPMNPlane>", '<di:BPMNShape id="LX-I2-DI" bpmnElement="LX-I2"><dc:Bounds x="230" y="180" width="120" height="65"/></di:BPMNShape></di:BPMNPlane>');
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: multi }, policy });
+  const [{ proc }] = parseProcesses(run.saved, policy);
+  assert.deepEqual(proc.connections.filter(c => c.id === "LX-AI").map(c => c.source), ["LX-I", "LX-I2"]);
+  assert.equal(run.repeated.changed, 0);
+  assert.deepEqual(run.first.skipped, []);
+  assert.equal(run.afterReopen.changed, 0);
+  const { x, y, w, h } = run.geometry.shapes["LX-I"];
+  assert.deepEqual(run.geometry.edges["LX-AI"][0], [x + Math.floor(w / 2), y + h]);
+});
+
+test("a second collaboration sharing a process does not suppress the displayed pool", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const name = "LX-Shared";
+  const shared = diagram(cases.references).replace("</collaboration>",
+    '</collaboration><collaboration id="LX-Alternate"><participant id="LX-AlternatePool" processRef="LX-Main"/></collaboration>');
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: shared }, policy });
+  assert.ok(run.first.changed > 0, JSON.stringify(run.first));
+  assert.deepEqual(run.first.skipped, []);
+  const golden = new URL("./fixtures/configured-layout/1/di.json", import.meta.url);
+  assert.deepEqual(run.geometry, JSON.parse(readFileSync(golden, "utf8")).references);
+  assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
+});
+
+test("configured auto-layout preserves saved containment of nested lanes after reopen", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const name = "LX-Nested";
+  const nested = diagram(cases.references)
+    .replace(/(<lane id="LX-Reference"[^>]*>.*?)<\/lane>/s,
+      '$1<childLaneSet id="LX-ChildLanes"><lane id="LX-Child"/></childLaneSet></lane>')
+    .replace(/(bpmnElement="LX-OtherPool"[^>]*>)<dc:Bounds[^>]*\/>/,
+      '$1<dc:Bounds x="50" y="500" width="800" height="682"/>')
+    .replace(/(bpmnElement="LX-Reference"[^>]*>)<dc:Bounds[^>]*\/>/,
+      '$1<dc:Bounds x="80" y="500" width="770" height="682"/>')
+    .replace("</di:BPMNPlane>",
+      '<di:BPMNShape id="LX-Child-DI" bpmnElement="LX-Child" isHorizontal="true"><dc:Bounds x="110" y="515" width="740" height="652"/></di:BPMNShape></di:BPMNPlane>');
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: nested }, policy });
+  const bounds = xml => {
+    const doc = new DOMParser().parseFromString(xml, "text/xml");
+    return ["LX-OtherPool", "LX-Reference", "LX-Child"].map(id => {
+      const shape = doc.querySelector(`[bpmnElement="${id}"]`);
+      const value = shape.getElementsByTagNameNS("*", "Bounds")[0];
+      return ["x", "y", "width", "height"].map(key => Number(value.getAttribute(key)));
+    });
+  };
+  for (const xml of [run.before, run.saved, run.reopenedXml]) {
+    const [, [px, py, pw, ph], [cx, cy, cw, ch]] = bounds(xml);
+    assert.ok(px <= cx && py <= cy && px + pw >= cx + cw && py + ph >= cy + ch,
+      `Child ${cw}×${ch} at (${cx}, ${cy}) must fit in parent ${pw}×${ph} at (${px}, ${py})`);
+  }
+  assert.deepEqual(bounds(run.saved), bounds(run.before));
+  assert.equal(run.reopenedXml, run.saved);
+  assert.ok(run.first.changed > 0);
+  assert.deepEqual(run.first.skipped, ["LX-Child", "LX-OtherPool", "LX-Reference"]);
+  assert.deepEqual(run.afterReopen, { changed: 0, skipped: run.first.skipped });
+});
+
+test("configured layout includes the participant with an empty child lane set", { timeout: 120000 }, async (t) => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const empty = diagram(cases.roles).replace(/(<lane id="LX-z"[^>]*>.*?)<\/lane>/s,
+    '$1<childLaneSet id="LX-ChildLanes"/></lane>');
+  const populated = empty
+    .replace('<childLaneSet id="LX-ChildLanes"/>',
+      '<childLaneSet id="LX-ChildLanes"><lane id="LX-Child"/></childLaneSet>')
+    .replace("</di:BPMNPlane>",
+      '<di:BPMNShape id="LX-Child-DI" bpmnElement="LX-Child" isHorizontal="true"><dc:Bounds x="100" y="170" width="80" height="50"/></di:BPMNShape></di:BPMNPlane>');
+  const { result } = await runInBrowser(entry, "LX-Empty", page => page.evaluate(() => window.configuredLayout()),
+    { cases: ["LX-Imported", "LX-Deleted"], diagrams: { "LX-Imported": empty, "LX-Deleted": populated },
+      policy, removeLane: { "LX-Deleted": "LX-Child" } });
+  const golden = new URL("./fixtures/configured-layout/1/di.json", import.meta.url);
+  const expected = JSON.parse(readFileSync(golden, "utf8")).roles;
+  for (const [name, run] of Object.entries(result)) {
+    await t.test(name, () => {
+      for (const xml of [run.before, run.reopenedXml]) {
+        const doc = new DOMParser().parseFromString(xml, "text/xml");
+        const childLaneSet = doc.querySelector('[id="LX-z"] > [id="LX-ChildLanes"]');
+        assert.equal(childLaneSet?.children.length, 0);
+      }
+      assert.ok(run.first.changed > 0, JSON.stringify(run.first));
+      assert.deepEqual(run.first.skipped, []);
+      assert.deepEqual(run.geometry, expected);
+      assert.deepEqual(run.reopened, expected);
+      assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
+    });
+  }
+});
+
+test("configured geometry applies by ID and survives undo and save/reopen", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const diagrams = Object.fromEntries(Object.entries(cases).map(([name, options]) => [name, diagram(options)]));
+  const { result } = await runInBrowser(entry, "configured-layout", page => page.evaluate(() => window.configuredLayout()),
+    { cases: Object.keys(cases), diagrams, policy });
+  const golden = new URL("./fixtures/configured-layout/1/di.json", import.meta.url);
+  const update = process.env.UPDATE_CONFIGURED_LAYOUT_GOLDENS === "1";
+  const expected = update
+    ? Object.fromEntries(Object.entries(result).map(([name, run]) => [name, run.geometry]))
+    : JSON.parse(readFileSync(golden, "utf8"));
+  assert.deepEqual(Object.keys(result), Object.keys(expected));
+  for (const [name, run] of Object.entries(result)) {
+    assert.ok(run.first.changed > 0, name);
+    assert.deepEqual(run.first.skipped, [], name);
+    assert.ok(expected[name].labels?.["LX-S"], name);
+    assert.ok(expected[name].labels?.["LX-F1"], name);
+    assert.deepEqual(run.geometry.labels, expected[name].labels, name);
+    assert.deepEqual(run.reopened.labels, expected[name].labels, name);
+    assert.deepEqual(run.geometry, expected[name], name);
+    assert.equal(run.repeated.changed, 0, name);
+    assert.equal(run.undone, run.before, name);
+    assert.equal(run.redone, run.saved, name);
+    assert.deepEqual(run.reopened, run.geometry, name);
+    assert.deepEqual(run.afterReopen.skipped, [], name);
+    assert.equal(run.afterReopen.changed, 0, name);
+    assert.equal(run.reopenedXml, run.saved, name);
+    assert.equal(semantics(run.saved), semantics(run.before), name);
+    const [{ proc }] = parseProcesses(run.saved, policy);
+    const stored = new DOMParser().parseFromString(run.saved, "text/xml");
+    const owner = id => stored.querySelector(`[id="${id}"]`)?.parentElement?.getAttribute("id");
+    if (proc.companion) {
+      assert.equal(proc.companion.name, "Stored caption");
+      assert.equal(proc.companion.nodes.find(n => n.label === "LX-D1")._task, "LX-T");
+      for (const id of ["LX-D1", "LX-D2", "LX-R1", "LX-R2", "LX-R3", "LX-R4"]) {
+        assert.equal(owner(id), "LX-Main", id);
+      }
+    }
+    if (proc.lanes.some(lane => lane.kind === "external")) {
+      assert.deepEqual(proc.connections.filter(c => c.kind === "trigger").map(c => c.id), ["LX-X1", "LX-X2"]);
+      assert.notDeepEqual(run.geometry.edges["LX-X1"], run.geometry.edges["LX-X3"]);
+      assert.equal(owner("LX-C1"), "LX-Main");
+      assert.equal(owner("LX-X1"), "LX-Main");
+      assert.equal(owner("LX-X2"), "LX-Main");
+    }
+  }
+  if (update) writeFileSync(golden, JSON.stringify(expected, null, 1) + "\n");
+});

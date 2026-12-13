@@ -42,3 +42,21 @@ export function wrapText(text: string, size: number, maxWidth: number, bold = fa
   }
   return lines.length ? lines : [""];
 }
+
+/** Fit the display text once, using the same metrics for geometry and painting. */
+export function measureApplication(text: string, hostWidth: number, policy: BusinessPolicy): {
+  width: number; height: number; lines: string[];
+} {
+  const badge = policy.presentation.layout?.appBadge;
+  if (!badge) throw new ProfileContractError("profile-resource-missing");
+  const sourceLines = text.split("\n");
+  const multiline = !!(policy.classification.metadata || policy.presentation.layout?.reservedBands);
+  const wanted = (multiline
+    ? Math.max(...sourceLines.map(line => textWidth(line, badge.font, true, policy)))
+    : textWidth(text, badge.font, true, policy)) + badge.chrome;
+  const width = Math.min(Math.max(badge.minWidth, hostWidth - 2 * badge.margin), Math.max(badge.minWidth, Math.ceil(wanted)));
+  const lines = wanted <= width ? sourceLines : wrapText(text, badge.font, width - badge.chrome, true, policy);
+  const height = !multiline && wanted <= width ? badge.height
+    : Math.max(badge.height, Math.ceil(lines.length * badge.font * policy.metrics.lineHeight + 8));
+  return { width, height, lines };
+}
