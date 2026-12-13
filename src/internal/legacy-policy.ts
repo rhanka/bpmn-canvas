@@ -82,9 +82,12 @@ export type ApplicationPresentationOptions = Omit<RenderOptions,
   "businessPolicy" | "profileOptions" | "minSize" | "signal">;
 
 export function resolveApplicationTokens(policy?: BusinessPolicy, options?: ApplicationPresentationOptions): ApplicationTokens | undefined {
-  if (!policy?.classification?.metadata) return;
+  if (options?.profile === "") return {};
+  if (!policy?.classification) return;
+  const tokens = options && tokensFromOptions(options);
+  if (!policy.classification.metadata && tokens?.appLabelCase === undefined && tokens?.appLabelWeight === undefined) return;
   const look = options?.profile ?? policy.presentation?.looks?.find((look: Rec) => look.renderer === "annotated")?.alias;
-  const selection = selectLook({ look, tokens: options && tokensFromOptions(options) }, policy);
+  const selection = selectLook({ look, tokens }, policy);
   if (selection.status === "refused") throw new ProfileContractError(selection.code);
   return selection.renderer === "annotated" ? selection.tokens : {};
 }

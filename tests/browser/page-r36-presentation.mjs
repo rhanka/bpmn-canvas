@@ -112,3 +112,20 @@ window.legacyCallMarker = async () => {
     handle.destroy();
   }
 };
+
+window.renderTask = async () => {
+  const { source, policy, look, tokens } = window.__fixture;
+  const host = document.getElementById("app");
+  host.style.cssText = "width:1000px;height:600px;position:relative";
+  const options = { businessPolicy: policy, profile: look, tokens };
+  const handle = createBpmnCanvas(host, { ...options, xml: source, layoutOnLoad: false });
+  try {
+    await handle.ready;
+    const { profile } = await handle.snapshot();
+    const { svg: editor } = await handle.modeler.saveSVG();
+    const { diagrams: [{ svg: staticSvg }] } = await renderDiagrams(source, { ...options, profile });
+    return { profile, editor, staticSvg };
+  } finally {
+    handle.destroy();
+  }
+};

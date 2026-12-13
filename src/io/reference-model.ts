@@ -295,7 +295,7 @@ export function readReferencePages(definitions: BpmnDefinitions, policy?: Busine
     consumed.consume(part, "processRef");
   }
   if (!processes.length) throw new IoError("no-pages", "No root process");
-  const typography = applicationPresentation(resolveApplicationTokens(metadata ? policy : undefined, options));
+  const typography = applicationPresentation(resolveApplicationTokens(policy, options));
   const pages = processes.filter(process => !companions.has(process)).map((process, index) =>
     readPage(definitions, process, index, participants.get(process), byId, consumed, policy, !!metadata, typography));
   consumed.assertComplete(definitions);

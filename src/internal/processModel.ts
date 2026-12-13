@@ -62,7 +62,7 @@ export function parseProcessesForCollaboration(xml: string, policy?: BusinessPol
     .flatMap((c) => [...c.children].filter((a) => local(a) === "textAnnotation" || local(a) === "association"));
   const processes = roots.filter((c) => local(c) === "process");
   const metadata = policy?.classification.metadata;
-  if (!metadata) return processes.map(p => ({ id: idOf(p), proc: parseProcess(p, collab, policy) }));
+  if (!metadata) return processes.map(p => ({ id: idOf(p), proc: parseProcess(p, collab, policy, undefined, undefined, tokens) }));
 
   const byId = new Map(processes.map(p => [idOf(p), p]));
   const participants = new Map<Element, Element>();

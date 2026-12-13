@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { readBusinessPolicy } from "../dist/index.js";
+import { layoutProcess, parseProcesses } from "../dist/layout/index.js";
 import { createModdle, parseDefinitions, export as exportDiagram } from "../dist/io/index.js";
 import { runInBrowser } from "./browser/harness.mjs";
 import { cases, diagram, policy } from "./fixtures/configured-layout/fixture.mjs";
@@ -15,7 +16,8 @@ const tokens = {
   gatewayLabelWeight: 700, branchLabelText: "#123456", branchLabelCase: "upper", branchLabelWeight: 700,
 };
 const look = "look-annotated";
-const parser = new (new JSDOM().window.DOMParser)();
+globalThis.DOMParser = new JSDOM().window.DOMParser;
+const parser = new DOMParser();
 const source = diagram(cases.combined)
   .replace('<startEvent id="LX-S" name="Start"/>', '<startEvent id="LX-S" name="Start"><outgoing>LX-F1</outgoing></startEvent>')
   .replace('<task id="LX-T" name="Step #1">', '<exclusiveGateway id="LX-G" name="Choice"><incoming>LX-F1</incoming><outgoing>LX-F0</outgoing></exclusiveGateway><task id="LX-T" name="Step #1"><incoming>LX-F0</incoming><outgoing>LX-F2</outgoing>')
@@ -223,4 +225,51 @@ test("legacy call marker preserves saved SVG bytes and click callbacks", { timeo
   assert.deepEqual([digest(result.editor), digest(result.staticSvg)], ["c4d1ae7c8201bd7767c325199add4398fa8104fc46c7152db7ad3654feb75ca0", "343edc0669ec07e63d4c31756a7c8ae13b0a04dab22dbb82145302c135052cb8"]);
   const click = { id: "LX-T", type: "bpmn:CallActivity", name: "Step" };
   assert.deepEqual(result.clicks, [{ ...click, marker: true }, { ...click, marker: false }]);
+});
+
+test("the empty canvas profile preserves configured export and layout", { timeout: 120000 }, async () => {
+  const { result } = await runInBrowser(fileURLToPath(new URL("./browser/page-r36-presentation.mjs", import.meta.url)),
+    "r36-empty-profile", page => page.evaluate(() => window.renderTask()), { source: singleTask, policy });
+  assert.equal(result.profile, "");
+  const options = { businessPolicy: policy, profile: result.profile };
+  const { rootElement } = await parseDefinitions(singleTask, options);
+  const proc = parseProcesses(singleTask, policy)[0].proc;
+  const actual = await Promise.allSettled([
+    exportDiagram(rootElement, "drawio", options),
+    Promise.resolve().then(() => parseProcesses(singleTask, policy, options)),
+    Promise.resolve().then(() => layoutProcess(proc, options, policy)),
+  ]);
+  const digest = value => createHash("sha256").update(value).digest("hex");
+  // Captured with the same fixture and explicit profile on c719c764.
+  assert.deepEqual(actual.map(entry => entry.status === "rejected" ? entry.reason.code :
+    digest(entry.value instanceof Uint8Array ? entry.value : JSON.stringify(entry.value))), [
+    "9f865f03627705b5afb2df3e65e653c655554601b0c418e1a35665b28d42ea50",
+    "e2c2a5b87df787493d0f9afebea0ce6af3fcb5a7fe6988c53aacb3f4f1166f02",
+    "996ecc9738f093a722bf6b0f00c46ac92532128ce5456eebc9f963d51d671f23",
+  ]);
+  assert.deepEqual([digest(result.editor), digest(result.staticSvg)], Array(2).fill("f9449dc6bb12fad2e05dffc2fca575fc40b64e763504c994db97466c6381515e"));
+});
+
+test("a legacy annotated look applies runtime application casing in SVG, layout and export", { timeout: 120000 }, async () => {
+  const legacy = structuredClone(fixturePolicy);
+  assert.equal(legacy.classification.metadata, undefined);
+  const prefix = "[LX-App]";
+  legacy.classification.annotationRoles.find(rule => rule.role === "application").prefix = prefix;
+  const xml = singleTask.replace('width="120"', 'width="300"').replace("</process>", `<textAnnotation id="LX-App"><text>${prefix} MixedCase</text></textAnnotation>
+    <association id="LX-Link" sourceRef="LX-App" targetRef="LX-T"/></process>`)
+    .replace("</di:BPMNPlane>", '<di:BPMNShape id="LX-App-DI" bpmnElement="LX-App"><dc:Bounds x="10" y="100" width="80" height="30"/></di:BPMNShape><di:BPMNEdge id="LX-Link-DI" bpmnElement="LX-Link" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"><d:waypoint x="40" y="100"/><d:waypoint x="40" y="70"/></di:BPMNEdge></di:BPMNPlane>');
+  const tokens = { appLabelCase: "upper" };
+  const { result } = await runInBrowser(fileURLToPath(new URL("./browser/page-r36-presentation.mjs", import.meta.url)),
+    "r36-legacy-casing", page => page.evaluate(() => window.renderTask()), { source: xml, policy: legacy, look, tokens });
+  const svgLabel = svg => parser.parseFromString(svg, "image/svg+xml").querySelector('[data-element-id="LX-T"] .annotated-app text').textContent;
+  const options = { businessPolicy: legacy, profile: look, tokens };
+  const [{ proc }] = parseProcesses(xml, legacy, options);
+  const task = proc.lanes.flatMap(lane => lane.nodes).find(node => node.label === "LX-T");
+  const { rootElement } = await parseDefinitions(xml, options);
+  const bytes = await exportDiagram(rootElement, "drawio", options);
+  const cells = parser.parseFromString(new TextDecoder().decode(bytes), "application/xml");
+  const host = cells.querySelector('mxCell[value="Step"]');
+  const exported = cells.querySelector(`mxCell[parent="${host.id}"]`);
+  assert.deepEqual([svgLabel(result.editor), svgLabel(result.staticSvg), task.application, exported.getAttribute("value")],
+    Array(4).fill("MIXEDCASE"));
 });
