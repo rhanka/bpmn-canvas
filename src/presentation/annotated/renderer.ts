@@ -316,9 +316,9 @@ export class AnnotatedRenderer extends BaseRenderer {
           stroke,
           "stroke-width": sw,
           "pointer-events": "all",
-          ...(marker ? { "data-marker": marker.value } : {}),
+          "data-marker": marker?.value ?? "process-icon",
         });
-        if (marker) svgClasses(icon).add(marker.className);
+        svgClasses(icon).add(marker?.className ?? "annotated-process-icon");
         svgClasses(icon).add("annotated-marker");
         svgAppend(gfx, icon);
         this.label(gfx, element, fill, stroke, w, h);
@@ -488,7 +488,7 @@ export class AnnotatedRenderer extends BaseRenderer {
         }
         return Number(right.$parent === hostOwner) - Number(left.$parent === hostOwner);
       });
-      const { casing, bold } = applicationPresentation(policy, t);
+      const { casing, bold } = applicationPresentation(t);
       const name = ordered.map(app => roleLabel(app.businessObject.text, policy, true, casing)).join("\n");
       const badge = layoutPolicy(policy).appBadge;
       const fit = measureApplication(name, element.width, policy, bold, true);

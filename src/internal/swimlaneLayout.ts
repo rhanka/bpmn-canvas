@@ -1,5 +1,5 @@
 import { applicationHost, applicationPresentation, type ApplicationTokens, type BusinessPolicy } from "./business-policy.js";
-import { layoutPolicy } from "./legacy-policy.js";
+import { layoutPolicy, resolveApplicationTokens, type ApplicationPresentationOptions } from "./legacy-policy.js";
 // On-demand swimlane layout. Adapted from an internal TypeScript implementation,
 // itself a client-side port of an internal Python layout (swimlane layout, text fit,
 // bpmn-io grid). Columns come from bpmn-io's auto-layout (npm bpmn-auto-layout,
@@ -66,7 +66,7 @@ export const ARTIFACT_TYPES = new Set([
 export function createLayout(input?: BusinessPolicy, tokens?: ApplicationTokens) {
   const policy = input ?? (() => { throw new Error("profile-resource-missing"); })();
   const l = layoutPolicy(policy);
-  const { bold: applicationBold } = applicationPresentation(policy, tokens);
+  const { bold: applicationBold } = applicationPresentation(tokens ?? resolveApplicationTokens(policy));
   const textWidth = (text: string, size: number, bold = false): number => measureWidth(text, size, bold, policy);
   const wrapText = (text: string, size: number, width: number, bold = false): string[] => wrapMeasured(text, size, width, bold, policy);
 const poolHeader = l.poolHeader;
@@ -743,4 +743,11 @@ export * from "./swimlane-exports.js";
 export function docHeight(text: string, policy?: BusinessPolicy): number { return createLayout(policy).docHeight(text); }
 export function flowXml(nodes: LayoutNode[], flows: Array<[string, string]>, policy?: BusinessPolicy): { xml: string; ids: Map<string,string> } { return createLayout(policy).flowXml(nodes, flows); }
 export function bpmnioColumns(nodes: LayoutNode[], flows: Array<[string,string]>, policy?: BusinessPolicy): Promise<Map<string,number> | null> { return createLayout(policy).bpmnioColumns(nodes, flows); }
-export function layoutProcess(proc: LayoutProcessInput, options: { originY?: number; columns?: "bpmn-io" | "longest-path" } = {}, policy?: BusinessPolicy, tokens?: ApplicationTokens): Promise<ProcessLayout> { return createLayout(policy, tokens).layoutProcess(proc, options); }
+export function layoutProcess(
+  proc: LayoutProcessInput,
+  options: ApplicationPresentationOptions & { originY?: number; columns?: "bpmn-io" | "longest-path" } = {},
+  policy?: BusinessPolicy,
+  tokens = resolveApplicationTokens(policy, options),
+): Promise<ProcessLayout> {
+  return createLayout(policy, tokens).layoutProcess(proc, options);
+}

@@ -1,4 +1,5 @@
 import { applicationPresentation, annotationRole, roleLabel, applicationHost, classifyAssociation, metadataValue, type ApplicationTokens, type BusinessPolicy } from "./business-policy.js";
+import { resolveApplicationTokens, type ApplicationPresentationOptions } from "./legacy-policy.js";
 // BPMN XML -> layout input. Adapted from an internal TypeScript implementation that
 // mirrors an internal Python model (parse a process, normalize connection kinds and
 // artifact types, repair attachments on non-activity nodes). Keys are element ids
@@ -46,11 +47,11 @@ function processOwner(el: Element | undefined): Element | null {
 export type ParsedProcess = { id: string; proc: LayoutProcessInput };
 
 /** Every process of a BPMN XML, parsed like the agent's bpmn_xml_to_process_list. */
-export function parseProcesses(xml: string, policy?: BusinessPolicy): ParsedProcess[] {
-  return parseProcessesForCollaboration(xml, policy);
+export function parseProcesses(xml: string, policy?: BusinessPolicy, options?: ApplicationPresentationOptions): ParsedProcess[] {
+  return parseProcessesForCollaboration(xml, policy, undefined, resolveApplicationTokens(policy, options));
 }
 
-export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string, tokens?: ApplicationTokens): ParsedProcess[] {
+export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string, tokens = resolveApplicationTokens(policy)): ParsedProcess[] {
   if (typeof DOMParser === "undefined") throw new Error("parseProcesses needs a DOM (DOMParser)");
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   const roots = [...doc.documentElement.children];
@@ -133,7 +134,7 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
   }
   const nodes = new Map<string, N>();
   const apps = new Map<string, string>();
-  const { casing } = applicationPresentation(policy, tokens);
+  const { casing } = applicationPresentation(tokens);
   const docIds = new Set<string>();
   const name = (el: Element): string => el.getAttribute("name") ?? "";
   for (const [id, el] of byId) {

@@ -73,11 +73,12 @@ window.invalidTokens = async () => {
 };
 
 window.applicationFit = async () => {
-  const { source, policy } = window.__fixture;
+  const { source, policy, look, tokens } = window.__fixture;
   const { editor, static: staticView } = await window.presentation();
-  const [{ proc }] = parseProcesses(source, policy);
-  const layout = await layoutProcess(proc, {}, policy);
-  const options = { businessPolicy: policy };
+  const presentation = { profile: look, tokens };
+  const [{ proc }] = parseProcesses(source, policy, presentation);
+  const layout = await layoutProcess(proc, presentation, policy);
+  const options = { businessPolicy: policy, ...presentation };
   const { rootElement } = await parseDefinitions(source, options);
   const bytes = await exportDiagram(rootElement, "drawio", options);
   const doc = new DOMParser().parseFromString(new TextDecoder().decode(bytes), "application/xml");
@@ -87,4 +88,27 @@ window.applicationFit = async () => {
   const { w, h } = layout.apps["LX-T"];
   return { editor: editor.app, static: staticView.app, layout: [w, h],
     drawio: { lines: app.getAttribute("value").split("\n"), size: [+geometry.getAttribute("width"), +geometry.getAttribute("height")] } };
+};
+
+window.legacyCallMarker = async () => {
+  const { source, policy, look } = window.__fixture;
+  const host = document.getElementById("app");
+  host.style.cssText = "width:1000px;height:600px;position:relative";
+  const options = { businessPolicy: policy, profile: look };
+  const clicks = [];
+  const handle = createBpmnCanvas(host, {
+    ...options, xml: source, layoutOnLoad: false, drilldown: "event",
+    onElementClick: click => clicks.push(click),
+  });
+  try {
+    await handle.ready;
+    const call = host.querySelector('[data-element-id="LX-T"]');
+    call.querySelector(".annotated-marker").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    call.querySelector(".djs-visual rect").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const { svg: editor } = await handle.modeler.saveSVG();
+    const { diagrams: [{ svg: staticSvg }] } = await renderDiagrams(source, options);
+    return { editor, staticSvg, clicks };
+  } finally {
+    handle.destroy();
+  }
 };

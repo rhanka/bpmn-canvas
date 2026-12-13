@@ -16,7 +16,7 @@
       },
       "new": {
         "bytes": 325,
-        "sha256": "44a553186a598cd60092e952fa9fcf796e00689ca1c8d53eaf087f6dffae9770"
+        "sha256": "ec77e41a11cbccc75e8eaec13e3beb42822b5e06757fb1588ca75c4e5164f08e"
       }
     },
     {
@@ -27,8 +27,8 @@
         "sha256": "02c0852fad3b386bccca1dc46e8d05995d4ae5643c3c36a3feacc35a88cdc897"
       },
       "new": {
-        "bytes": 2532795,
-        "sha256": "65127d587ee05968aeb28265e5c00110bc82f8c1c70cab3657ef3fb681be44e3"
+        "bytes": 2536415,
+        "sha256": "57872a292ef714362b162f689338ba5498f01843a89fe99b13834b9b0d8d0d32"
       }
     },
     {
@@ -40,7 +40,7 @@
       },
       "new": {
         "bytes": 1225,
-        "sha256": "22b2b5f0149fcdf1d8701e2dcf7c75412b280ad6daf8b701b51518bbb460f253"
+        "sha256": "623f08448c8e889099d2de4309d981397532bcef58f58d5e18d8ac1f692636a4"
       }
     },
     {
@@ -51,8 +51,8 @@
         "sha256": "567310cde30ab0e86b013506d3d0cd5f9e0af5368e846ae0c21967e4dda74331"
       },
       "new": {
-        "bytes": 83679,
-        "sha256": "10e920b87a3974a5f10a32fec976c5f40913bc3efe92ee1d26f32ea06a165135"
+        "bytes": 83848,
+        "sha256": "54bca2d875f74191a2d649a879d76097594dd0fd86391264adbdd58404594345"
       }
     },
     {
@@ -63,8 +63,8 @@
         "sha256": "c6b98d195e882f7f1d337f9834f86cc1a66f179fbe336907492ffbf8b8f12aa7"
       },
       "new": {
-        "bytes": 35871,
-        "sha256": "c8eab425ca0d194e583e8f1a2511ec9c777c04747f5ee5ef029d994e65db2e4a"
+        "bytes": 36124,
+        "sha256": "8c43a0d7704f0009f6fe41809e7077be36996439914ecf53624da0f79c8ee6a4"
       }
     },
     {
@@ -75,8 +75,8 @@
         "sha256": "21a6d2c9638132fdd5bdcc093474567d9d5aa85226a7630b5ef8d6213e76c67d"
       },
       "new": {
-        "bytes": 35022,
-        "sha256": "dcdcf40474befc59081a251f1e284e1f1a8ee948591654d4a22b748e23e91cf8"
+        "bytes": 35027,
+        "sha256": "5223ec3d0d6382ff0239fc5cb254bf5ad577864f12118b824ea1a65d3bbb2643"
       }
     },
     {
@@ -99,8 +99,20 @@
         "sha256": "cbf4c5249e75749b6e70477dfb3dbffb8daea4348584ae7e2f500e40aa3f9c14"
       },
       "new": {
-        "bytes": 34246,
-        "sha256": "1db43ff7a2cf937867f9a8986f94b8c4471a3297edea49829ef89b742706de39"
+        "bytes": 34407,
+        "sha256": "0d7b757a9cf18de2d412592fd3923d78eecebc92527a7b907cbf9174f5721fa1"
+      }
+    },
+    {
+      "path": "tests/profile-src-literal-free.test.mjs",
+      "reason": "Bind the literal guard to the reviewed successor spans.",
+      "old": {
+        "bytes": 2601,
+        "sha256": "bd2aa303dc613db91438481e7350035dd2f7d3d3134513bc303fd446305dfd40"
+      },
+      "new": {
+        "bytes": 3288,
+        "sha256": "ca81c29f1d069bc7464190aafea01a0412da5e66731ac63417dd715b775b3070"
       }
     }
   ],
@@ -108,7 +120,22 @@
     {
       "path": "src/presentation/annotated/renderer.ts",
       "token": "RV-16",
-      "spans": []
+      "spans": [
+        [
+          "raw",
+          319,
+          43,
+          319,
+          55
+        ],
+        [
+          "raw",
+          321,
+          61,
+          321,
+          73
+        ]
+      ]
     },
     {
       "path": "src/presentation/annotated/renderer.ts",

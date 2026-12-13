@@ -1,5 +1,6 @@
 import { applicationPresentation, annotationRole, roleLabel, applicationHost, classifyAssociation, metadataEntry, metadataValue, type BusinessPolicy, type ProcessMetadataPolicy } from "../internal/business-policy.js";
 import { measureApplication } from "../internal/textMetrics.js";
+import { resolveApplicationTokens, type ApplicationPresentationOptions } from "../internal/legacy-policy.js";
 import { factElement, factsOf } from "./facts.js";
 // Ephemeral formatting projection of one immutable moddle Definitions snapshot.
 // Semantic identity, membership, ordering and attachment never come from DI.
@@ -239,7 +240,7 @@ const boxOf = (shape: E | undefined, e: E): RefBox => {
   if (![b.x, b.y, b.width, b.height].every((n) => typeof n === "number" && Number.isFinite(n)) || b.width < 0 || b.height < 0) return fail("invalid-geometry", e, "Invalid bounds");
   return { x: b.x, y: b.y, w: b.width, h: b.height };
 };
-export function readReferencePages(definitions: BpmnDefinitions, policy?: BusinessPolicy, descriptorUri?: string, drawio = false): RefPage[] {
+export function readReferencePages(definitions: BpmnDefinitions, policy?: BusinessPolicy, descriptorUri?: string, drawio = false, options?: ApplicationPresentationOptions): RefPage[] {
   const byId = validateSemantics(definitions, policy, descriptorUri);
   const roots = definitions.rootElements ?? [];
   for (const c of roots) if (c.$type === "bpmn:Collaboration" && c.messageFlows?.length) fail("unsupported-element", c.messageFlows[0], "Message flows are not exported");
@@ -294,12 +295,13 @@ export function readReferencePages(definitions: BpmnDefinitions, policy?: Busine
     consumed.consume(part, "processRef");
   }
   if (!processes.length) throw new IoError("no-pages", "No root process");
+  const typography = applicationPresentation(resolveApplicationTokens(metadata ? policy : undefined, options));
   const pages = processes.filter(process => !companions.has(process)).map((process, index) =>
-    readPage(definitions, process, index, participants.get(process), byId, consumed, policy, !!metadata));
+    readPage(definitions, process, index, participants.get(process), byId, consumed, policy, !!metadata, typography));
   consumed.assertComplete(definitions);
   return pages;
 }
-function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwner | undefined, byId: Map<string, E>, consumed: ProjectionConsumption, policy: BusinessPolicy | undefined, configured: boolean): RefPage {
+function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwner | undefined, byId: Map<string, E>, consumed: ProjectionConsumption, policy: BusinessPolicy | undefined, configured: boolean, { casing, bold }: ReturnType<typeof applicationPresentation>): RefPage {
   const metadata = configured ? policy!.classification.metadata : undefined;
   if (metadata) consumed.metadata(process, metadata.kindPath);
   consumed.consume(process, "flowElements", "artifacts", "laneSets");
@@ -350,7 +352,6 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
     if (kind(e) !== "DataObject") rank.set(e, consumed.categoryFacts(e)?.order ?? i);
   });
   const nodes = new Map<string, RefNode>(), annotationBoxes = new Map<string, { box: RefBox; text: string }>();
-  const { casing, bold } = applicationPresentation(configured ? policy : undefined);
   const drawable = semantic.filter((e) => kind(e) in FLOW_TAG || artifact(e));
   for (const e of drawable) {
     const k = kind(e), facts = consumed.categoryFacts(e), shape = shapes.get(e), box = boxOf(shape, e);

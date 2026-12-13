@@ -657,7 +657,8 @@ test("x24 seal: every reviewed record of the lexicon binds exactly the occurrenc
       for (const o of all) assert.equal(o.key, t.key, `${t.id} ${f.file}: key`);
       if (successor) {
         assert.equal(successor.old.sha256, f.sha256, `${t.id} ${f.file}: reviewed predecessor`);
-        assert.equal(all.length, 0, `${t.id} ${f.file}: retired occurrence count`);
+        // The legacy call marker restores its two reviewed compatibility literals.
+        assert.equal(all.length, t.id === "RV-16" ? f.spans.length : 0, `${t.id} ${f.file}: successor occurrence count`);
         reviewedSpans.delete(key);
       } else {
         assert.equal(scanBytes(path, bytes, lexicon).occurrences.filter((o) => o.entry === t.entry && o.literal === t.literal).length, 0, `${t.id} ${f.file}: reviewed occurrences are not reported`);
@@ -1000,6 +1001,7 @@ function verifyR36(successor, pins, presentation) {
   const expectedLater = new Set([...baseFiles.keys(), stylePath,
     "src/internal/swimlaneLayout.ts",
     "src/io/reference-model.ts", "src/presentation/annotated/renderer.ts", "tests/x24-externalization-seal.test.mjs",
+    "tests/profile-src-literal-free.test.mjs",
   ]);
   for (const { path, old, new: current } of presentation.supersedesFiles) {
     assert.ok(expectedLater.delete(path), `${path}: expected presentation successor`);

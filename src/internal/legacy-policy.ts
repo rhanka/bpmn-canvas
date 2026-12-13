@@ -1,4 +1,6 @@
-import { annotationRole, applicationHost, roleLabel, type BusinessPolicy } from "./business-policy.js";
+import { annotationRole, applicationHost, roleLabel, type ApplicationTokens, type BusinessPolicy } from "./business-policy.js";
+import type { RenderOptions } from "../types.js";
+import { tokensFromOptions } from "./token-options.js";
 import { readBusinessPolicy, validatePresentationOverrides } from "./policy-admission.js";
 import { measureApplication, textWidth, wrapText } from "./textMetrics.js";
 import { ProfileContractError } from "../profile/canonical.js";
@@ -74,6 +76,17 @@ export function selectLook(request: Rec = {}, policy?: BusinessPolicy): Rec {
     if (look.renderer === "recolor" && given) out.named = resolved.named;
   }
   return out;
+}
+
+export type ApplicationPresentationOptions = Omit<RenderOptions,
+  "businessPolicy" | "profileOptions" | "minSize" | "signal">;
+
+export function resolveApplicationTokens(policy?: BusinessPolicy, options?: ApplicationPresentationOptions): ApplicationTokens | undefined {
+  if (!policy?.classification?.metadata) return;
+  const look = options?.profile ?? policy.presentation?.looks?.find((look: Rec) => look.renderer === "annotated")?.alias;
+  const selection = selectLook({ look, tokens: options && tokensFromOptions(options) }, policy);
+  if (selection.status === "refused") throw new ProfileContractError(selection.code);
+  return selection.renderer === "annotated" ? selection.tokens : {};
 }
 export function paletteEntries(policy?: BusinessPolicy): Rec[] {
   return (policy?.presentation?.palette?.entries ?? []).map((entry: Rec) => {

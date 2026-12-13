@@ -1,4 +1,5 @@
 import type { BusinessPolicy } from "../internal/business-policy.js";
+import type { ApplicationPresentationOptions } from "../internal/legacy-policy.js";
 
 export type IoErrorCode =
   | "profile-symbol"
@@ -100,7 +101,7 @@ export interface FidelityNotice {
   readonly message: string;
 }
 
-export interface IoOptions {
+export interface IoOptions extends ApplicationPresentationOptions {
   readonly businessPolicy?: BusinessPolicy;
   readonly descriptor?: Record<string, any>;
   readonly descriptorId?: string;

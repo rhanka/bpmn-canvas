@@ -7,6 +7,7 @@ import { readBusinessPolicy } from "../dist/index.js";
 import { createModdle, parseDefinitions, export as exportDiagram } from "../dist/io/index.js";
 import { runInBrowser } from "./browser/harness.mjs";
 import { cases, diagram, policy } from "./fixtures/configured-layout/fixture.mjs";
+import { fixturePolicy } from "./helpers/injected-policy.mjs";
 
 const tokens = {
   docLinkArrow: "triangle-open", dataLinkArrow: true, dataLinkDash: "7 4",
@@ -188,15 +189,38 @@ test("runtime presentation overrides use the policy token rules", { timeout: 120
     "r36-token-admission", page => page.evaluate(() => window.invalidTokens()), { source, policy, look });
 });
 
-test("policy application case and weight agree across layout, SVG and formatted export", { timeout: 120000 }, async () => {
-  const mixed = source.replace("one\n\ntwo", "MixedCase\n\nTwo").replace("three</text>", "Three</text>");
-  const configured = structuredClone(policy);
-  Object.assign(configured.presentation.looks.find(value => value.alias === look).tokens, { appLabelCase: "none", appLabelWeight: 300 });
+for (const mode of ["first look", "second look", "runtime overrides"]) {
+  test(`application fitting agrees across layout, SVG and formatted export with ${mode}`, { timeout: 120000 }, async () => {
+    const mixed = source.replace("one\n\ntwo", "MixedCase\n\nTwo").replace("three</text>", "Three</text>");
+    const configured = structuredClone(policy);
+    const selected = configured.presentation.looks.find(value => value.alias === look);
+    const typography = { appLabelCase: "none", appLabelWeight: 300 };
+    let active = look;
+    if (mode === "first look") Object.assign(selected.tokens, typography);
+    if (mode === "second look") {
+      active = "LX-Second";
+      configured.presentation.looks.push({ ...selected, alias: active, tokens: { ...selected.tokens, ...typography } });
+    }
+    const { result } = await runInBrowser(fileURLToPath(new URL("./browser/page-r36-presentation.mjs", import.meta.url)),
+      "r36-application-fit", page => page.evaluate(() => window.applicationFit()),
+      { source: mixed, policy: configured, look: active, tokens: mode === "runtime overrides" ? typography : undefined });
+    assert.deepEqual(result.editor, result.static);
+    assert.deepEqual(result.editor.lines, ["MixedCase", "", "Two", "Three"]);
+    assert.equal(result.editor.weight, "300");
+    assert.deepEqual(result.layout, [result.editor.width, result.editor.height]);
+    assert.deepEqual(result.drawio, { lines: result.editor.lines, size: result.layout });
+  });
+}
+
+test("legacy call marker preserves saved SVG bytes and click callbacks", { timeout: 120000 }, async () => {
+  const legacy = structuredClone(fixturePolicy);
+  legacy.presentation.looks.find(value => value.alias === look).markerSelectors = [".annotated-process-icon"];
   const { result } = await runInBrowser(fileURLToPath(new URL("./browser/page-r36-presentation.mjs", import.meta.url)),
-    "r36-application-fit", page => page.evaluate(() => window.applicationFit()), { source: mixed, policy: configured, look });
-  assert.deepEqual(result.editor, result.static);
-  assert.deepEqual(result.editor.lines, ["MixedCase", "", "Two", "Three"]);
-  assert.equal(result.editor.weight, "300");
-  assert.deepEqual(result.layout, [result.editor.width, result.editor.height]);
-  assert.deepEqual(result.drawio, { lines: result.editor.lines, size: result.layout });
+    "r36-legacy-call-marker", page => page.evaluate(() => window.legacyCallMarker()),
+    { source: singleTask.replace("<task ", "<callActivity "), policy: legacy, look });
+  const digest = svg => createHash("sha256").update(svg).digest("hex");
+  // Saved outputs captured from c719c764 with the same input and policy.
+  assert.deepEqual([digest(result.editor), digest(result.staticSvg)], ["c4d1ae7c8201bd7767c325199add4398fa8104fc46c7152db7ad3654feb75ca0", "343edc0669ec07e63d4c31756a7c8ae13b0a04dab22dbb82145302c135052cb8"]);
+  const click = { id: "LX-T", type: "bpmn:CallActivity", name: "Step" };
+  assert.deepEqual(result.clicks, [{ ...click, marker: true }, { ...click, marker: false }]);
 });

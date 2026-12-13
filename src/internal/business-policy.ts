@@ -71,12 +71,9 @@ export function annotationRole(text: string | undefined, policy?: BusinessPolicy
 
 export type ApplicationTokens = Pick<AnnotatedTokens, "appLabelCase" | "appLabelWeight">;
 
-export function applicationPresentation(policy?: BusinessPolicy, tokens?: ApplicationTokens) {
-  const effective: ApplicationTokens | undefined = tokens ?? (policy?.classification?.metadata
-    ? policy.presentation?.looks?.find((look: { renderer: string }) => look.renderer === "annotated")?.tokens
-    : undefined);
-  const weight = effective?.appLabelWeight ?? 700;
-  return { casing: effective?.appLabelCase, bold: weight >= 600 };
+export function applicationPresentation(tokens?: ApplicationTokens) {
+  const weight = tokens?.appLabelWeight ?? 700;
+  return { casing: tokens?.appLabelCase, bold: weight >= 600 };
 }
 
 export function displayCase(text: string, casing?: "none" | "upper"): string {

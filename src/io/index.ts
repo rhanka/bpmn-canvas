@@ -136,7 +136,7 @@ async function exportModel(definitions: BpmnDefinitions, format: ExportFormat, o
     return new TextEncoder().encode(serialized.xml);
   }
   if (format !== "drawio" && format !== "sparx") throw new IoError("unsupported-model", "Unknown export format");
-  const pages = readReferencePages(definitions, options?.businessPolicy, options?.descriptor?.uri, format === "drawio");
+  const pages = readReferencePages(definitions, options?.businessPolicy, options?.descriptor?.uri, format === "drawio", options);
   const config = fixedConfig ??= freeze(resolveConfig({}));
   return new TextEncoder().encode(format === "drawio" ? referenceDrawio(pages, { ...config, ...options }) : referenceSparx(pages, { ...config, ...options }));
 }
