@@ -50,6 +50,40 @@ test("a second collaboration sharing a process does not suppress the displayed p
   assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
 });
 
+test("configured auto-layout preserves saved containment of nested lanes after reopen", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const name = "LX-Nested";
+  const nested = diagram(cases.references)
+    .replace(/(<lane id="LX-Reference"[^>]*>.*?)<\/lane>/s,
+      '$1<childLaneSet id="LX-ChildLanes"><lane id="LX-Child"/></childLaneSet></lane>')
+    .replace(/(bpmnElement="LX-OtherPool"[^>]*>)<dc:Bounds[^>]*\/>/,
+      '$1<dc:Bounds x="50" y="500" width="800" height="682"/>')
+    .replace(/(bpmnElement="LX-Reference"[^>]*>)<dc:Bounds[^>]*\/>/,
+      '$1<dc:Bounds x="80" y="500" width="770" height="682"/>')
+    .replace("</di:BPMNPlane>",
+      '<di:BPMNShape id="LX-Child-DI" bpmnElement="LX-Child" isHorizontal="true"><dc:Bounds x="110" y="515" width="740" height="652"/></di:BPMNShape></di:BPMNPlane>');
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: nested }, policy });
+  const bounds = xml => {
+    const doc = new DOMParser().parseFromString(xml, "text/xml");
+    return ["LX-OtherPool", "LX-Reference", "LX-Child"].map(id => {
+      const shape = doc.querySelector(`[bpmnElement="${id}"]`);
+      const value = shape.getElementsByTagNameNS("*", "Bounds")[0];
+      return ["x", "y", "width", "height"].map(key => Number(value.getAttribute(key)));
+    });
+  };
+  for (const xml of [run.before, run.saved, run.reopenedXml]) {
+    const [, [px, py, pw, ph], [cx, cy, cw, ch]] = bounds(xml);
+    assert.ok(px <= cx && py <= cy && px + pw >= cx + cw && py + ph >= cy + ch,
+      `Child ${cw}×${ch} at (${cx}, ${cy}) must fit in parent ${pw}×${ph} at (${px}, ${py})`);
+  }
+  assert.deepEqual(bounds(run.saved), bounds(run.before));
+  assert.equal(run.reopenedXml, run.saved);
+  assert.ok(run.first.changed > 0);
+  assert.deepEqual(run.first.skipped, ["LX-Child", "LX-OtherPool", "LX-Reference"]);
+  assert.deepEqual(run.afterReopen, { changed: 0, skipped: run.first.skipped });
+});
+
 test("configured geometry applies by ID and survives undo and save/reopen", { timeout: 120000 }, async () => {
   const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
   const diagrams = Object.fromEntries(Object.entries(cases).map(([name, options]) => [name, diagram(options)]));

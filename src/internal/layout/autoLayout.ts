@@ -134,6 +134,12 @@ export function processesByParticipant(xml: string, registry: El, policy?: Busin
 }
 
 const sameBounds = (el: El, b: Box): boolean => el.x === b.x && el.y === b.y && el.width === b.w && el.height === b.h;
+function hasNestedLanes(container: El): boolean {
+  return (container.laneSets ?? []).some((set: El) =>
+    (set.lanes ?? []).some((lane: El) => lane.childLaneSet)) ||
+    (container.flowElements ?? []).some(hasNestedLanes);
+}
+
 function sameLayoutBounds(el: El, bounds: Box, configured: boolean): boolean {
   if (configured && el.type === "label") {
     // The importer fits the live label to its font metrics, while retaining its saved DI.
@@ -303,9 +309,12 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
 
     const changes: LayoutChange[] = [];
     const missing: string[] = [];
-    const activeRoot = this.businessPolicy?.classification.metadata ? this.bpmnjs.get("canvas").getRootElement() : undefined;
+    const configured = !!this.businessPolicy?.classification.metadata;
+    const activeRoot = configured ? this.bpmnjs.get("canvas").getRootElement() : undefined;
     const collaborationId = activeRoot?.type === "bpmn:Collaboration" ? activeRoot.businessObject.id : undefined;
     for (const { participant, proc } of processesByParticipant(xml, this.registry, this.businessPolicy, collaborationId)) {
+      // The flat layout cannot resize a parent lane while preserving its nested lanes.
+      if (configured && hasNestedLanes(participant.businessObject.processRef)) continue;
       const lay = await layoutProcess(proc, {}, this.businessPolicy);
       if (!alive()) throw abortError();
       changes.push(...layoutChanges(this.registry, participant, lay, missing, this.businessPolicy));
@@ -317,7 +326,6 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
       ? [...new Set<El>([...this.registry.getAll().filter((e: El) => e.type === "bpmn:MessageFlow" && e.source && e.target), ...boundary.reroute])]
       : [];
     const placed = new Set<string>([...changes.map((c) => ownerId(c.element)), ...reroute.map((e: El) => e.id)]);
-    const configured = !!this.businessPolicy?.classification.metadata;
     const effective = changes.filter((c) => c.bounds
       ? !sameLayoutBounds(c.element, c.bounds, configured)
       : c.waypoints ? !sameWaypoints(c.element, c.waypoints) : false);
