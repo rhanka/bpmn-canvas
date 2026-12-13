@@ -1,4 +1,4 @@
-import { annotationRole, roleLabel, applicationHost, classifyAssociation, metadataValue, type BusinessPolicy } from "./business-policy.js";
+import { applicationPresentation, annotationRole, roleLabel, applicationHost, classifyAssociation, metadataValue, type ApplicationTokens, type BusinessPolicy } from "./business-policy.js";
 // BPMN XML -> layout input. Adapted from an internal TypeScript implementation that
 // mirrors an internal Python model (parse a process, normalize connection kinds and
 // artifact types, repair attachments on non-activity nodes). Keys are element ids
@@ -50,7 +50,7 @@ export function parseProcesses(xml: string, policy?: BusinessPolicy): ParsedProc
   return parseProcessesForCollaboration(xml, policy);
 }
 
-export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string): ParsedProcess[] {
+export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string, tokens?: ApplicationTokens): ParsedProcess[] {
   if (typeof DOMParser === "undefined") throw new Error("parseProcesses needs a DOM (DOMParser)");
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   const roots = [...doc.documentElement.children];
@@ -100,7 +100,7 @@ export function parseProcessesForCollaboration(xml: string, policy?: BusinessPol
     const artifacts = participant?.parentElement ? [...participant.parentElement.children].filter(
       el => local(el) === "textAnnotation" || local(el) === "association",
     ) : [];
-    return { id: idOf(p), proc: parseProcess(p, artifacts, policy, participant, companions.get(p)) };
+    return { id: idOf(p), proc: parseProcess(p, artifacts, policy, participant, companions.get(p), tokens) };
   });
 }
 
@@ -122,7 +122,7 @@ function processArtifacts(procEl: Element, collab: Element[]): Element[] {
   return collab.filter((a) => keep.has(a.getAttribute("id")));
 }
 
-function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolicy, participant?: Element, companion?: LayoutCompanion): LayoutProcessInput {
+function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolicy, participant?: Element, companion?: LayoutCompanion, tokens?: ApplicationTokens): LayoutProcessInput {
   const metadata = policy?.classification.metadata;
   const all = [procEl, ...procEl.getElementsByTagName("*")];
   for (const art of processArtifacts(procEl, collab)) all.push(art, ...art.getElementsByTagName("*"));
@@ -133,6 +133,7 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
   }
   const nodes = new Map<string, N>();
   const apps = new Map<string, string>();
+  const { casing } = applicationPresentation(policy, tokens);
   const docIds = new Set<string>();
   const name = (el: Element): string => el.getAttribute("name") ?? "";
   for (const [id, el] of byId) {
@@ -140,7 +141,7 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
     if (t === "textAnnotation") {
       const text = metadata ? kids(el, "text")[0]?.textContent ?? "" : el.textContent ?? "";
       const role = annotationRole(text, policy)?.role;
-      if (role === "application") apps.set(id, roleLabel(text, policy, true));
+      if (role === "application") apps.set(id, roleLabel(text, policy, true, casing));
       else if (role === "document") {
         nodes.set(id, { type: "document", label: id, text: roleLabel(text, policy, true) || id });
         docIds.add(id);

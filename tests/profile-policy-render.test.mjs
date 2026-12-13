@@ -2,14 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { badgeBoxes, badgeSize } from "../dist/internal/legacy-policy.js";
 
 const root = new URL("./fixtures/x24-externalization/expectations/", import.meta.url);
 const load = path => JSON.parse(readFileSync(new URL(path, root)));
 const hash = text => createHash("sha256").update(text).digest("hex");
 const exports = await import("../dist/presentation/annotated/style.js");
 const members = new Map(Object.entries(exports).map(([name, value]) => [hash(name), value]));
-const size = members.get("f3902178f562e8df73808d57ce2ebcc7229b6982698d917ddfd47d1627c3e9e9");
-const row = members.get("1b82f18171ee7a4975410dc43411ae61aae3b4b7c26245d4aaf0e3453e81130f");
 const rect = members.get("232f794d8829de06f95adbf2faf32ed3f000f892f1cd333b749e6e51863999da");
 const kind = exports.annotatedKind;
 const input = (c, role) => {
@@ -29,8 +28,8 @@ for (const entry of load("manifest.json").cases) {
       const policy = input(c, suffix ? `policy-${suffix}` : "policy");
       const actual = input(c, "vectors").map(v => {
         if (c.operation === "x24.classify.kind") return { text: v.text, kind: kind({ $type: "bpmn:TextAnnotation", text: v.text }, {}, policy) ?? null };
-        const result = v.measure === "badge-row" ? row(v.names, v.hostWidth, v.hostHeight, policy)
-          : v.measure === "badge-box" ? size(v.name, v.hostWidth, policy) : rect(v.width, v.height, policy);
+        const result = v.measure === "badge-row" ? badgeBoxes(v.names, v.hostWidth, v.hostHeight, policy)
+          : v.measure === "badge-box" ? badgeSize(v.name, v.hostWidth, policy) : rect(v.width, v.height, policy);
         return { ...v, result };
       });
       const expected = c.expectedArtifacts.find(a => a.role === (suffix ? `results-${suffix}` : "results")).json;

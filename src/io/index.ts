@@ -34,7 +34,33 @@ export interface ModdleModel {
   fromXML(xml: string, options?: { lax?: boolean }): Promise<ParsedDefinitions>;
   toXML(element: ModdleElement, options?: { format?: boolean; preamble?: boolean }): Promise<{ xml: string }>;
 }
-export function createModdle(options?: IoOptions): ModdleModel { return new BpmnModdle(packagesOf(options)); }
+export function createModdle(options?: IoOptions): ModdleModel {
+  const packages = packagesOf(options);
+  const model = new BpmnModdle(packages);
+  if (options?.businessPolicy?.classification?.metadata) {
+    model.fromXML = (xml: string, readerOptions?: { lax?: boolean }) =>
+      readExecutableXml(new BpmnModdle(packages), xml, readerOptions);
+  }
+  return model;
+}
+
+async function readExecutableXml(reader: InstanceType<typeof BpmnModdle>, xml: string, options?: { lax?: boolean }): Promise<ParsedDefinitions> {
+  // Keep the wire spelling until XML booleans have been normalized.
+  const property = reader.getType("bpmn:Process").$descriptor.propertiesByName.isExecutable;
+  const type = property.type;
+  property.type = "String";
+  try {
+    const parsed: ParsedDefinitions = await reader.fromXML(xml, options);
+    for (const process of parsed.rootElement.rootElements ?? []) {
+      if (process.$type !== "bpmn:Process" || typeof process.isExecutable !== "string") continue;
+      const value = process.isExecutable.trim();
+      process.isExecutable = value === "1" || value === "true";
+    }
+    return parsed;
+  } finally {
+    property.type = type;
+  }
+}
 const packagesOf = (options?: IoOptions): Record<string, unknown> => options?.descriptor ? { [options.descriptor.prefix]: structuredClone(options.descriptor) } : {};
 export interface ParsedDefinitions {
   readonly rootElement: BpmnDefinitions;
@@ -50,12 +76,10 @@ export async function parseDefinitions(xml: string, options?: IoOptions): Promis
   const lexicalDescriptor = options?.descriptor ? structuredClone(options.descriptor) : undefined;
   const orderField = options?.businessPolicy?.exportFacts?.properties.order;
   if (lexicalDescriptor && orderField) for (const type of lexicalDescriptor.types) for (const property of type.properties ?? []) if (property.name.split(":").at(-1) === orderField.split(":").at(-1)) property.type = "String";
-  const configured = !!options?.businessPolicy?.classification.metadata;
+  const configured = !!options?.businessPolicy?.classification?.metadata;
   let wire;
   try {
     const reader = new BpmnModdle(lexicalDescriptor ? { [lexicalDescriptor.prefix]: lexicalDescriptor } : {});
-    // The typed reader treats the XML Boolean spelling "1" as false.
-    if (configured) reader.getType("bpmn:Process").$descriptor.propertiesByName.isExecutable.type = "String";
     wire = await reader.fromXML(xml);
   }
   catch (error) { throw new IoError("invalid-xml", String(error)); }
@@ -74,14 +98,12 @@ export async function parseDefinitions(xml: string, options?: IoOptions): Promis
     if ((key === "xmlns" || key.startsWith("xmlns:")) && typeof uri === "string" && !knownUris.has(uri) && !nsMap[uri]) nsMap[uri] = `extension${Object.keys(nsMap).length}`;
   }
   let parsed;
-  try { parsed = await new BpmnModdle(packagesOf(options), { nsMap }).fromXML(xml); }
+  try {
+    const reader = new BpmnModdle(packagesOf(options), { nsMap });
+    parsed = configured ? await readExecutableXml(reader, xml) : await reader.fromXML(xml);
+  }
   catch (error) { throw new IoError("invalid-xml", String(error)); }
   const root = parsed.rootElement as BpmnDefinitions;
-  if (configured) for (const process of root.rootElements ?? []) {
-    if (process.$type !== "bpmn:Process") continue;
-    const executable = wire.elementsById[process.id]?.isExecutable?.trim();
-    if (executable === "1" || executable === "true") process.isExecutable = true;
-  }
   // Required namespace versions are checked on resolved model extensions, not text.
   validateSemantics(root, options?.businessPolicy, options?.descriptor?.uri);
   if (parsed.warnings.length) {

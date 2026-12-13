@@ -657,7 +657,7 @@ test("x24 seal: every reviewed record of the lexicon binds exactly the occurrenc
       for (const o of all) assert.equal(o.key, t.key, `${t.id} ${f.file}: key`);
       if (successor) {
         assert.equal(successor.old.sha256, f.sha256, `${t.id} ${f.file}: reviewed predecessor`);
-        assert.equal(all.length, f.spans.length, `${t.id} ${f.file}: occurrence count`);
+        assert.equal(all.length, 0, `${t.id} ${f.file}: retired occurrence count`);
         reviewedSpans.delete(key);
       } else {
         assert.equal(scanBytes(path, bytes, lexicon).occurrences.filter((o) => o.entry === t.entry && o.literal === t.literal).length, 0, `${t.id} ${f.file}: reviewed occurrences are not reported`);
@@ -998,6 +998,7 @@ function verifyR36(successor, pins, presentation) {
   const later = new Map();
   const stylePath = "src/presentation/annotated/style.ts";
   const expectedLater = new Set([...baseFiles.keys(), stylePath,
+    "src/internal/swimlaneLayout.ts",
     "src/io/reference-model.ts", "src/presentation/annotated/renderer.ts", "tests/x24-externalization-seal.test.mjs",
   ]);
   for (const { path, old, new: current } of presentation.supersedesFiles) {
@@ -1012,6 +1013,19 @@ function verifyR36(successor, pins, presentation) {
     if (path === stylePath && !pins.has(path)) assert.deepEqual(pinOf(path), current, `${path}: current presentation bytes`);
   }
   assert.equal(expectedLater.size, 0, "all presentation successors are pinned");
+  const historyPredecessors = new Map([
+    ...json("docs/design/receipts/block-b2-p2-successors.json").supersedesFiles
+      .filter(row => row.path === "tests/helpers/lot0-history-pins.mjs"),
+    ...json("docs/design/receipts/lot0-history-guard-2.json").supersedesFiles
+      .filter(row => ["tests/lot0-squash-readiness.test.mjs", "tests/test-history-guard.test.mjs"].includes(row.path)),
+  ].map(row => [row.path, row.new]));
+  for (const { path, old, new: current } of presentation.publishedHistoryFiles) {
+    assert.deepEqual(old, historyPredecessors.get(path), `${path}: published history predecessor`);
+    assert.notDeepEqual(current, old, `${path}: published history successor changes bytes`);
+    assert.deepEqual(pinOf(path), current, `${path}: current published history files`);
+    historyPredecessors.delete(path);
+  }
+  assert.equal(historyPredecessors.size, 0, "all published history successors are pinned");
   for (const path of baseFiles.keys()) assert.ok(successors.has(path), path);
   for (const { path, old, new: current } of successors.values()) {
     const base = pins.get(path) ?? baseFiles.get(path);

@@ -1,7 +1,7 @@
 import { ProfileContractError } from "../../profile/canonical.js";
-import { applicationHost, displayCase, metadataEntry, metadataValue, roleLabel, type BusinessPolicy } from "../../internal/business-policy.js";
+import { applicationHost, applicationPresentation, displayCase, metadataEntry, metadataValue, roleLabel, type BusinessPolicy } from "../../internal/business-policy.js";
 import { measureApplication } from "../../internal/textMetrics.js";
-import { attachedAnnotations, layoutPolicy } from "../../internal/legacy-policy.js";
+import { attachedAnnotations, badgeBoxes, layoutPolicy } from "../../internal/legacy-policy.js";
 // `annotated` renderer for bpmn-js. Display only: the BPMN XML is never written by it.
 // Adapted from an internal implementation of a draw.io-reference look.
 //
@@ -24,7 +24,6 @@ import { append as svgAppend, attr as svgAttr, classes as svgClasses, create as 
 import type { BpmnCanvasConfig, AnnotatedTokens } from "../../internal/contracts.js";
 import {
   roleText,
-  appBoxes,
   contrastText,
   documentPath,
   documentTextRect,
@@ -309,6 +308,7 @@ export class AnnotatedRenderer extends BaseRenderer {
         svgAttr(rect, { x: 0, y: 0, width: w, height: h, rx: 10, fill, stroke, "stroke-width": sw });
         svgAppend(gfx, rect);
         // Process icon (arrow, top-right).
+        const marker = this.businessPolicy?.presentation?.callMarker;
         const icon = svgCreate("path");
         svgAttr(icon, {
           d: `M${w - 24} ${9}h9v-3l6 5l-6 5v-3h-9Z`,
@@ -316,9 +316,9 @@ export class AnnotatedRenderer extends BaseRenderer {
           stroke,
           "stroke-width": sw,
           "pointer-events": "all",
-          "data-marker": "process-icon",
+          ...(marker ? { "data-marker": marker.value } : {}),
         });
-        svgClasses(icon).add("annotated-process-icon");
+        if (marker) svgClasses(icon).add(marker.className);
         svgClasses(icon).add("annotated-marker");
         svgAppend(gfx, icon);
         this.label(gfx, element, fill, stroke, w, h);
@@ -488,9 +488,10 @@ export class AnnotatedRenderer extends BaseRenderer {
         }
         return Number(right.$parent === hostOwner) - Number(left.$parent === hostOwner);
       });
-      const name = ordered.map(app => roleLabel(app.businessObject.text, policy, true, t.appLabelCase)).join("\n");
+      const { casing, bold } = applicationPresentation(policy, t);
+      const name = ordered.map(app => roleLabel(app.businessObject.text, policy, true, casing)).join("\n");
       const badge = layoutPolicy(policy).appBadge;
-      const fit = measureApplication(name, element.width, policy, (t.appLabelWeight ?? 700) >= 600, true);
+      const fit = measureApplication(name, element.width, policy, bold, true);
       const app = ordered[0]!;
       this.appBox(gfx, { name, x: (element.width - fit.width) / 2, y: element.height - badge.overlap, ...fit },
         getFillColor(app as never, t.appFill), getStrokeColor(app as never, t.appLine));
@@ -505,7 +506,7 @@ export class AnnotatedRenderer extends BaseRenderer {
     const boxes =
       one && rel && rel.y >= element.height - 20 && rel.y <= element.height + 5 && rel.x >= -5 && rel.x + one.width <= element.width + 5
         ? [{ name: names[0] as string, x: rel.x, y: rel.y, width: one.width, height: one.height }]
-        : appBoxes(names, element.width, element.height, this.businessPolicy);
+        : badgeBoxes(names, element.width, element.height, this.businessPolicy);
     boxes.forEach((box, i) => {
       const app = apps[i] as DiagramElement;
       this.appBox(gfx, box, getFillColor(app as never, this.tokens.appFill), getStrokeColor(app as never, this.tokens.appLine));

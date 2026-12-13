@@ -1,5 +1,5 @@
 import { classifyAssociation, type BusinessPolicy } from "../../internal/business-policy.js";
-import { badgeSize, badgeBoxes, documentRect } from "../../internal/legacy-policy.js";
+import { documentRect } from "../../internal/legacy-policy.js";
 // Pure helpers of the `annotated` profile: which elements it draws, colours and
 // the geometry shared with the swimlane layout. Adapted from an internal
 // implementation (render style + draw.io-reference geometry). No DOM, no bpmn-js.
@@ -147,29 +147,6 @@ export function contrastText(fill: string, dark: string, light: string): string 
   });
   const luminance = 0.2126 * (lum[0] as number) + 0.7152 * (lum[1] as number) + 0.0722 * (lum[2] as number);
   return luminance < 0.35 ? light : dark;
-}
-
-/**
- * Application component box (reference: 80x30 child of a 120x80 task at (20,70)):
- * centred under its task, top at task bottom - 10. Long names widen the box up
- * to the task width, then wrap and grow in height. Same rule as the layout.
- */
-
-export function appBoxSize(name: string, hostWidth: number, policy?: BusinessPolicy): { width: number; height: number } {
-  return badgeSize(name, hostWidth, policy);
-}
-
-export interface AppBox {
-  readonly name: string;
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-/** Boxes (relative to the task) for the task's applications, side by side. */
-export function appBoxes(names: readonly string[], hostWidth: number, hostHeight: number, policy?: BusinessPolicy): AppBox[] {
-  return badgeBoxes(names, hostWidth, hostHeight, policy) as AppBox[];
 }
 
 /** Lane header column and pool strip widths. */

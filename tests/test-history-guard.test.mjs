@@ -12,7 +12,7 @@ const root = new URL("../", import.meta.url);
 const base = resolveBaseRevision(root);
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const historyReads = new Set(["show", "rev-parse", "cat-file", "log"]);
-// Closed allowance: only the two published main commits needed by the brand
+// Closed allowance: the published main commits needed by the brand
 // occurrence exception. Receipt provenance is data, never a Git object source.
 const allowed = publishedCommitExceptions.map(entry => entry.commit);
 
@@ -299,7 +299,7 @@ function scanHistoryReads(path, text, mainCommits) {
 }
 
 test("should reject test Git object reads outside main and the closed published allowance", () => {
-  assert.deepEqual(allowed, ["07be09e21d852beb592314d50e0370e883c9b842", "45aa6903174462e8dd95137971510f28ba5b4a19"]);
+  assert.deepEqual(allowed, ["07be09e21d852beb592314d50e0370e883c9b842", "45aa6903174462e8dd95137971510f28ba5b4a19", "c719c7643a594f7da7ce5c96bd7cb9b60e2dd47a"]);
   const mainCommits = git("rev-list", base).split("\n");
   const files = directory => readdirSync(new URL(directory, root), { withFileTypes: true }).flatMap(entry => {
     const path = `${directory}/${entry.name}`;
@@ -550,7 +550,7 @@ process.exit(result.status ?? 1);
   assert.equal(spawnSync("node", [shim, "rev-parse", base]).status, 0);
   const env = { ...process.env, PATH: `${scratch}:${process.env.PATH}` };
   delete env.NODE_TEST_CONTEXT;
-  const result = spawnSync("node", ["--test", "tests/profile-corpus-revendor.test.mjs", "tests/profile-twin-proof.test.mjs"], {
+  const result = spawnSync("node", ["--test", "--test-concurrency=1", "tests/profile-corpus-revendor.test.mjs", "tests/profile-twin-proof.test.mjs"], {
     cwd: root, encoding: "utf8", env, timeout: 30000,
   });
   assert.equal(result.status, 0, (result.stdout + result.stderr).split("\n").filter(line => /not ok|# fail|error:/.test(line)).join("\n"));

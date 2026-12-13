@@ -13,7 +13,7 @@ import type { RefBox, RefNode, RefPage, RefPoint } from "./reference-model.js";
 function writer(policy?: BusinessPolicy) {
   const styles = policy?.presentation?.exportStyles?.drawio;
   if (!styles) throw new ProfileContractError("profile-resource-missing");
-const configured = !!policy?.classification.metadata;
+const configured = !!policy?.classification?.metadata;
 const poolStyle = styles.pool;
 const laneStyle = styles.lane;
 const startStyle = styles.start;

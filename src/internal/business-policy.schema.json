@@ -119,6 +119,15 @@
       "properties": {
         "looks": { "type": "array", "minItems": 0, "items": { "$ref": "#/$defs/look" } },
         "legacyOptions": { "$ref": "#/$defs/legacyOptions" },
+        "callMarker": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["value", "className"],
+          "properties": {
+            "value": { "type": "string", "minLength": 1 },
+            "className": { "type": "string", "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]*$" }
+          }
+        },
         "layout": { "$ref": "#/$defs/layout" },
         "exportStyles": { "$ref": "#/$defs/exportStyles" },
         "palette": { "$ref": "#/$defs/palette" }

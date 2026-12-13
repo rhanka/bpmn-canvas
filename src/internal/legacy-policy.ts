@@ -1,5 +1,5 @@
 import { annotationRole, applicationHost, roleLabel, type BusinessPolicy } from "./business-policy.js";
-import { readBusinessPolicy } from "./policy-admission.js";
+import { readBusinessPolicy, validatePresentationOverrides } from "./policy-admission.js";
 import { measureApplication, textWidth, wrapText } from "./textMetrics.js";
 import { ProfileContractError } from "../profile/canonical.js";
 
@@ -14,7 +14,7 @@ export function badgeSize(name: string, hostWidth: number, policy?: BusinessPoli
   const { width, height } = measureApplication(name, hostWidth, policy);
   return { width, height };
 }
-export function badgeBoxes(names: readonly string[], hostWidth: number, hostHeight: number, policy?: BusinessPolicy): Rec[] {
+export function badgeBoxes(names: readonly string[], hostWidth: number, hostHeight: number, policy?: BusinessPolicy) {
   const a = layoutPolicy(policy).appBadge;
   const sizes = names.map(name => badgeSize(name, hostWidth, policy));
   let x = (hostWidth - sizes.reduce((n, size) => n + size.width, 0) - a.gap * Math.max(0, sizes.length - 1)) / 2;
@@ -37,6 +37,7 @@ function shadeColor(hex: string, factor: number): string {
 }
 export function lookTokens(look: Rec, overrides: Rec = {}): { tokens: Rec; named?: string[] } {
   const given = Object.fromEntries(Object.entries(overrides).filter(([, v]) => v !== undefined));
+  validatePresentationOverrides(given);
   const tokens = { ...look.tokens };
   const named = new Set(Object.keys(given));
   if (typeof given.stroke === "string") for (const key of lineKeys) { tokens[key] = given.stroke; named.add(key); }

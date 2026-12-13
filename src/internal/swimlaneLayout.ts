@@ -1,4 +1,4 @@
-import { applicationHost, type BusinessPolicy } from "./business-policy.js";
+import { applicationHost, applicationPresentation, type ApplicationTokens, type BusinessPolicy } from "./business-policy.js";
 import { layoutPolicy } from "./legacy-policy.js";
 // On-demand swimlane layout. Adapted from an internal TypeScript implementation,
 // itself a client-side port of an internal Python layout (swimlane layout, text fit,
@@ -63,9 +63,10 @@ export const ARTIFACT_TYPES = new Set([
   "object-in", "object-out", "port-in", "port-out", "document", "object-in", "object-in",
 ]);
 
-export function createLayout(input?: BusinessPolicy) {
+export function createLayout(input?: BusinessPolicy, tokens?: ApplicationTokens) {
   const policy = input ?? (() => { throw new Error("profile-resource-missing"); })();
   const l = layoutPolicy(policy);
+  const { bold: applicationBold } = applicationPresentation(policy, tokens);
   const textWidth = (text: string, size: number, bold = false): number => measureWidth(text, size, bold, policy);
   const wrapText = (text: string, size: number, width: number, bold = false): string[] => wrapMeasured(text, size, width, bold, policy);
 const poolHeader = l.poolHeader;
@@ -143,13 +144,13 @@ function badgeSize(name: string, hostW: number): [number, number] {
     const lines = wrapText(name, appBadge.font, w - appChrome, true).length;
     return [w, Math.trunc(Math.max(appBadge.height, Math.ceil(lines * appBadge.font * policy.metrics.lineHeight + 8)))];
   }
-  const { width, height } = measureApplication(name, hostW, policy);
+  const { width, height } = measureApplication(name, hostW, policy, applicationBold);
   return [Math.trunc(width), Math.trunc(height)];
 }
 
 function badgeMinHostWidth(name: string): number {
   const words = (name ?? "").split(/\s+/).filter(Boolean);
-  const longest = words.length ? Math.max(...words.map((w) => textWidth(w, l.appBadge.font, true))) : 0;
+  const longest = words.length ? Math.max(...words.map((w) => textWidth(w, l.appBadge.font, applicationBold))) : 0;
   return Math.trunc(Math.ceil(longest + appChrome + 2 * appMargin));
 }
 
@@ -742,4 +743,4 @@ export * from "./swimlane-exports.js";
 export function docHeight(text: string, policy?: BusinessPolicy): number { return createLayout(policy).docHeight(text); }
 export function flowXml(nodes: LayoutNode[], flows: Array<[string, string]>, policy?: BusinessPolicy): { xml: string; ids: Map<string,string> } { return createLayout(policy).flowXml(nodes, flows); }
 export function bpmnioColumns(nodes: LayoutNode[], flows: Array<[string,string]>, policy?: BusinessPolicy): Promise<Map<string,number> | null> { return createLayout(policy).bpmnioColumns(nodes, flows); }
-export function layoutProcess(proc: LayoutProcessInput, options: { originY?: number; columns?: "bpmn-io" | "longest-path" } = {}, policy?: BusinessPolicy): Promise<ProcessLayout> { return createLayout(policy).layoutProcess(proc, options); }
+export function layoutProcess(proc: LayoutProcessInput, options: { originY?: number; columns?: "bpmn-io" | "longest-path" } = {}, policy?: BusinessPolicy, tokens?: ApplicationTokens): Promise<ProcessLayout> { return createLayout(policy, tokens).layoutProcess(proc, options); }

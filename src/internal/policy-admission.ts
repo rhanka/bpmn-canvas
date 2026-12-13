@@ -37,6 +37,19 @@ function conforms(value: any, rule: Rule): boolean {
   return true;
 }
 
+const presentationFields = [
+  "docLinkArrow", "dataLinkDash", "roleLabelCase", "appLabelCase", "appLabelWeight",
+  "gatewayLabelWeight", "branchLabelText", "branchLabelCase", "branchLabelWeight",
+] as const;
+
+export function validatePresentationOverrides(overrides: Record<string, unknown>): void {
+  for (const field of presentationFields) {
+    if (overrides[field] !== undefined && !conforms(overrides[field], schema.$defs.tokens.properties[field])) {
+      throw new ProfileContractError("profile-schema");
+    }
+  }
+}
+
 /** Lexical, closed shape, then finite symbol/type checks, in that order. */
 export function readBusinessPolicy(text: string): BusinessPolicy {
   const value = parseProfileText(text) as Rule;

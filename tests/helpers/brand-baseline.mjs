@@ -68,6 +68,7 @@ export function outsideBaselineHashes(path, text, allowed, extraHashes = []) {
 export const publishedCommitExceptions = Object.freeze([
   Object.freeze({ commit: "07be09e21d852beb592314d50e0370e883c9b842", line: 1, sha256: "583423608eda0cb63146a67a6ad655858bc511ba6f0d4fd742c0d898b684295a" }),
   Object.freeze({ commit: "45aa6903174462e8dd95137971510f28ba5b4a19", line: 7, sha256: "32ed8e0a3026bc02976abc70f27ddfe1f149b8f4dc5dad00a1451dd7e86e42e9" }),
+  Object.freeze({ commit: "c719c7643a594f7da7ce5c96bd7cb9b60e2dd47a", line: 1, sha256: "fcb3d245658a5ecf9e75f59050fcc0fd20a92c9eeeb223a99632cd4ef789452c" }),
 ]);
 
 export function outsidePublishedCommitExceptions(found) {

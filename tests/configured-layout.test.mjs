@@ -171,3 +171,11 @@ for (const [name, options] of Object.entries(cases)) {
     if (options.applications !== false) assert.equal(layout.apps["LX-T"].h, 66);
   });
 }
+
+test("configured process parsing uses the annotation role when presentation is omitted", () => {
+  const minimal = structuredClone(policy);
+  delete minimal.presentation;
+  const [{ proc }] = parseProcesses(xml(), readBusinessPolicy(JSON.stringify(minimal)));
+  const host = proc.lanes.flatMap(lane => lane.nodes).find(node => node.label === "LX-T");
+  assert.equal(host.application, "ONE\n\nTWO\nTHREE");
+});

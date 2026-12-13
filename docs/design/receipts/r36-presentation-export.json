@@ -16,7 +16,7 @@
       },
       "new": {
         "bytes": 325,
-        "sha256": "975156b5d393623afcd1400d164163b6522031f9695ed2c130a831b05ff54508"
+        "sha256": "44a553186a598cd60092e952fa9fcf796e00689ca1c8d53eaf087f6dffae9770"
       }
     },
     {
@@ -27,8 +27,8 @@
         "sha256": "02c0852fad3b386bccca1dc46e8d05995d4ae5643c3c36a3feacc35a88cdc897"
       },
       "new": {
-        "bytes": 2540023,
-        "sha256": "04fb882d1dbe63b82921eecde504a14dbddc6b0a65fd3bc11a266390ada56f73"
+        "bytes": 2532795,
+        "sha256": "65127d587ee05968aeb28265e5c00110bc82f8c1c70cab3657ef3fb681be44e3"
       }
     },
     {
@@ -40,7 +40,7 @@
       },
       "new": {
         "bytes": 1225,
-        "sha256": "1f8ead60c8a450b917e8d9f356b9abfc7f00a137314a74fc87b82885f4596f64"
+        "sha256": "22b2b5f0149fcdf1d8701e2dcf7c75412b280ad6daf8b701b51518bbb460f253"
       }
     },
     {
@@ -51,8 +51,8 @@
         "sha256": "567310cde30ab0e86b013506d3d0cd5f9e0af5368e846ae0c21967e4dda74331"
       },
       "new": {
-        "bytes": 82719,
-        "sha256": "7cbc71c1b4b749f469b1255bc1f9e51b989a400f3b663fa32a9d6fec9d90a7a0"
+        "bytes": 83679,
+        "sha256": "10e920b87a3974a5f10a32fec976c5f40913bc3efe92ee1d26f32ea06a165135"
       }
     },
     {
@@ -63,8 +63,8 @@
         "sha256": "c6b98d195e882f7f1d337f9834f86cc1a66f179fbe336907492ffbf8b8f12aa7"
       },
       "new": {
-        "bytes": 34937,
-        "sha256": "36cf8e687a5a2de5a0ed63bc2e17013b8fbfaad149df007cabf8f756335b1b77"
+        "bytes": 35871,
+        "sha256": "c8eab425ca0d194e583e8f1a2511ec9c777c04747f5ee5ef029d994e65db2e4a"
       }
     },
     {
@@ -75,8 +75,8 @@
         "sha256": "21a6d2c9638132fdd5bdcc093474567d9d5aa85226a7630b5ef8d6213e76c67d"
       },
       "new": {
-        "bytes": 34869,
-        "sha256": "14f3dee65eb8c721db614bfbb7fb5b8591fc92d0db5893cc566f0341fd1a9e8c"
+        "bytes": 35022,
+        "sha256": "dcdcf40474befc59081a251f1e284e1f1a8ee948591654d4a22b748e23e91cf8"
       }
     },
     {
@@ -87,8 +87,20 @@
         "sha256": "8969aa2acf9e2d1b0af574dce6c050943cc7788e6703ec8acdb9c25bdc22329c"
       },
       "new": {
-        "bytes": 8172,
-        "sha256": "6bebcb5893335e91885ac0b89da69115d769ef62a3169fffe43bc0c79f333864"
+        "bytes": 7299,
+        "sha256": "2edab7af2ad9640be6a1afd83fe0aac0f0d0cded8f99fb9c8af29ccaad498197"
+      }
+    },
+    {
+      "path": "src/internal/swimlaneLayout.ts",
+      "reason": "Bind the shared application sizing used by configured layout.",
+      "old": {
+        "bytes": 34028,
+        "sha256": "cbf4c5249e75749b6e70477dfb3dbffb8daea4348584ae7e2f500e40aa3f9c14"
+      },
+      "new": {
+        "bytes": 34246,
+        "sha256": "1db43ff7a2cf937867f9a8986f94b8c4471a3297edea49829ef89b742706de39"
       }
     }
   ],
@@ -96,68 +108,57 @@
     {
       "path": "src/presentation/annotated/renderer.ts",
       "token": "RV-16",
-      "spans": [
-        [
-          "raw",
-          319,
-          26,
-          319,
-          38
-        ],
-        [
-          "raw",
-          321,
-          40,
-          321,
-          52
-        ]
-      ]
+      "spans": []
     },
     {
       "path": "src/presentation/annotated/renderer.ts",
       "token": "RV-18",
-      "spans": [
-        [
-          "raw",
-          27,
-          2,
-          27,
-          10
-        ],
-        [
-          "raw",
-          508,
-          10,
-          508,
-          18
-        ]
-      ]
+      "spans": []
     },
     {
       "path": "src/presentation/annotated/style.ts",
       "token": "RV-17",
-      "spans": [
-        [
-          "raw",
-          158,
-          16,
-          158,
-          26
-        ]
-      ]
+      "spans": []
     },
     {
       "path": "src/presentation/annotated/style.ts",
       "token": "RV-18",
-      "spans": [
-        [
-          "raw",
-          171,
-          16,
-          171,
-          24
-        ]
-      ]
+      "spans": []
+    }
+  ],
+  "publishedHistoryFiles": [
+    {
+      "path": "tests/helpers/lot0-history-pins.mjs",
+      "old": {
+        "bytes": 5160,
+        "sha256": "91ad1dd3028d9af9bb7eed3c5910195d19045029c5c8909c73ca01175012e4a1"
+      },
+      "new": {
+        "bytes": 5560,
+        "sha256": "cda2beb72a0f06512f39ec5156058a93b77a44e26aad5145149d3198aabb0a86"
+      }
+    },
+    {
+      "path": "tests/lot0-squash-readiness.test.mjs",
+      "old": {
+        "bytes": 6351,
+        "sha256": "910dca0e1a8ba1e5df785d98b8788a0bd2c7239b6ff8560747d3944a23ad42af"
+      },
+      "new": {
+        "bytes": 6513,
+        "sha256": "da5004be352577ffe69de609179912e5ab79a7b1d6a02e0576dc2ffa5bee19e8"
+      }
+    },
+    {
+      "path": "tests/test-history-guard.test.mjs",
+      "old": {
+        "bytes": 33480,
+        "sha256": "d03c4554265e05008598756104c0fca122b831ad7b8937ba28f3378108d39f9c"
+      },
+      "new": {
+        "bytes": 33539,
+        "sha256": "61d1c8ac66002b0f944e71cfee42c9e6fb0505bdb5d2e93ee258728816294a96"
+      }
     }
   ]
 }

@@ -1,3 +1,4 @@
+import type { AnnotatedTokens } from "./contracts.js";
 import { ProfileContractError } from "../profile/canonical.js";
 import upperMappings from "./unicode-upper.json" with { type: "json" };
 
@@ -52,6 +53,7 @@ export interface BusinessPolicy {
   readonly metrics: PolicyMetrics;
   readonly navigation: { readonly mode: "called-element" | "legacy-default" | "legacy-rules"; readonly rules?: readonly string[] };
   readonly presentation: Readonly<Record<string, any>> & {
+    readonly callMarker?: { readonly value: string; readonly className: string };
     readonly layout?: Readonly<Record<string, any>> & { readonly reservedBands?: ReservedBandGeometry };
   };
   readonly exportFacts: { readonly descriptorId: string; readonly extensionType: string; readonly namespaceFamily: string; readonly properties: Readonly<Record<string, string>> };
@@ -65,6 +67,16 @@ export function annotationRole(text: string | undefined, policy?: BusinessPolicy
   }) ?? [];
   if (matches.length > 1) throw new ProfileContractError("profile-ambiguous-notion");
   return matches[0];
+}
+
+export type ApplicationTokens = Pick<AnnotatedTokens, "appLabelCase" | "appLabelWeight">;
+
+export function applicationPresentation(policy?: BusinessPolicy, tokens?: ApplicationTokens) {
+  const effective: ApplicationTokens | undefined = tokens ?? (policy?.classification?.metadata
+    ? policy.presentation?.looks?.find((look: { renderer: string }) => look.renderer === "annotated")?.tokens
+    : undefined);
+  const weight = effective?.appLabelWeight ?? 700;
+  return { casing: effective?.appLabelCase, bold: weight >= 600 };
 }
 
 export function displayCase(text: string, casing?: "none" | "upper"): string {
@@ -101,9 +113,9 @@ export function insertRole(text: string, role: AnnotationRole["role"], policy?: 
 /** The configured kinds depend only on stored direction and semantic endpoint types. */
 export function classifyAssociation(direction: string | undefined, source: string, target: string):
   "neutral" | "document" | "trigger" | "data" | undefined {
-  if (!direction || direction === "None") return "neutral";
-  if (source === "document" || target === "document") return "document";
+  if (direction === undefined || direction === "None") return "neutral";
   if (direction !== "One") return;
+  if (source === "document" || target === "document") return "document";
   if ((source === "call" && target === "start") || (source === "end" && target === "call")) return "trigger";
   if ((source === "call" && target === "port-in") || (source === "port-out" && target === "call")) return "data";
 }

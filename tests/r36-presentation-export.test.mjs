@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { readBusinessPolicy } from "../dist/index.js";
-import { parseDefinitions, export as exportDiagram } from "../dist/io/index.js";
+import { createModdle, parseDefinitions, export as exportDiagram } from "../dist/io/index.js";
 import { runInBrowser } from "./browser/harness.mjs";
 import { cases, diagram, policy } from "./fixtures/configured-layout/fixture.mjs";
 
@@ -50,9 +51,27 @@ test("drawio projects one page with a companion, grouped applications and five r
   assert.equal(lane.getAttribute("parent"), companion.id);
   assert.equal(value("Shared record").getAttribute("parent"), lane.id);
   assert.equal(value("ONE\n\nTWO\nTHREE").getAttribute("parent"), value("Step #1").id);
-  assert.match(value("Stored neutral").getAttribute("style"), /endArrow=none;.*dashPattern=1 2/);
-  assert.equal(styled(/endArrow=open;.*endFill=0/).length, 5);
-  assert.equal(styled(/endArrow=block;endFill=0/).length, 3);
+  const ids = new Map(cells.map(cell => [cell.id, cell.getAttribute("value")]));
+  const relations = cells.filter(cell => cell.getAttribute("edge") === "1").map(cell => {
+    const style = Object.fromEntries(cell.getAttribute("style").split(";").filter(part => part.includes("=")).map(part => part.split("=")));
+    return [ids.get(cell.getAttribute("source")), ids.get(cell.getAttribute("target")), cell.getAttribute("value"),
+      style.startArrow, style.endArrow, style.endFill, style.dashed, style.dashPattern ?? ""];
+  });
+  const paint = {
+    flow: ["none", "block", "1", "0", ""], data: ["none", "open", "0", "1", "5 5"],
+    doc: ["none", "block", "0", "1", "1 2"], neutral: ["none", "none", "0", "1", "1 2"],
+  };
+  const expected = [
+    ["Start", "Choice", "", "flow"], ["Choice", "Step #1", "via choice", "flow"],
+    ["Step #1", "External call", "", "flow"], ["External call", "Step #2", "", "flow"],
+    ["Step #2", "End", "", "flow"], ["Return call", "Start", "", "flow"], ["End", "Notify", "", "flow"],
+    ["Shared record", "Step #1", "", "doc"], ["Shared record", "Step #2", "", "doc"],
+    ["Shared record", "Step #1", "Stored neutral", "neutral"], ["Second record", "Step #1", "", "doc"],
+    ["Return call", "Start", "", "neutral"], ["External call", "Step #1", "", "neutral"],
+    ["Return call", "Input", "", "data"], ["Output", "External call", "", "data"],
+    ["Input", "Step #1", "", "data"], ["Step #2", "Output", "", "data"], ["Step #2", "Internal item", "", "data"],
+  ].map(([from, to, label, kind]) => [from, to, label, ...paint[kind]]);
+  assert.deepEqual(relations.sort(), expected.sort());
   assert.equal(styled(/bpmnTransferType=input/).length, 1);
   assert.equal(styled(/bpmnTransferType=output/).length, 1);
   assert.doesNotMatch(value("Internal item").getAttribute("style"), /bpmnTransferType/);
@@ -74,14 +93,19 @@ test("drawio projects one page with a companion, grouped applications and five r
 });
 
 test("editor and static output share fitted text, marker paint and display casing", { timeout: 120000 }, async () => {
+  const configured = structuredClone(policy);
+  configured.presentation.callMarker = { value: "lx-call", className: "lx-call-marker" };
   const { result } = await runInBrowser(fileURLToPath(new URL("./browser/page-r36-presentation.mjs", import.meta.url)),
-    "r36-presentation", page => page.evaluate(() => window.presentation()), { source, policy, tokens, look });
+    "r36-presentation", page => page.evaluate(() => window.presentation()), { source, policy: configured, tokens, look });
   assert.deepEqual(result.editor, result.static);
-  const { app, hidden, edges, neutralCaption, branch, role, gateway } = result.editor;
-  assert.deepEqual(app, { count: 1, position: "translate(20 56)", width: 80, height: 66, lines: ["ONE", "", "TWO", "THREE"] });
+  const { app, hidden, edges, neutralCaption, branch, role, gateway, callMarker } = result.editor;
+  assert.deepEqual(callMarker, { value: "lx-call", className: "lx-call-marker annotated-marker" });
+  assert.deepEqual(app, { count: 1, position: "translate(20 56)", width: 80, height: 66, weight: "700", lines: ["ONE", "", "TWO", "THREE"] });
   assert.deepEqual(hidden, ["none", "none", "none", "none"]);
   assert.equal(edges.flow.dash, null);
   assert.deepEqual(edges.trigger, edges.flow);
+  assert.deepEqual(edges.outgoingTrigger, edges.flow);
+  assert.deepEqual(edges.sharedDocument, edges.document);
   assert.equal(edges.data.dash, "7 4");
   assert.equal(edges.data.fill, "none", JSON.stringify(edges.data));
   assert.ok(edges.data.path);
@@ -96,4 +120,83 @@ test("editor and static output share fitted text, marker paint and display casin
   assert.equal(gateway.weight, "700");
   assert.equal(result.saved, result.reopened);
   assert.match(result.saved, /via choice/);
+});
+
+const singleTask = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+  id="LX-Defs" targetNamespace="urn:lx:test"><process id="LX-P"><task id="LX-T" name="Step"/></process>
+  <di:BPMNDiagram id="LX-D"><di:BPMNPlane id="LX-Plane" bpmnElement="LX-P">
+    <di:BPMNShape id="LX-T-DI" bpmnElement="LX-T"><dc:Bounds x="10" y="10" width="120" height="60"/></di:BPMNShape>
+  </di:BPMNPlane></di:BPMNDiagram></definitions>`;
+
+test("empty JavaScript policy preserves formatted export behavior", async () => {
+  const options = { businessPolicy: {} };
+  const baseline = (await parseDefinitions(singleTask)).rootElement;
+  const parsed = (await parseDefinitions(singleTask, options)).rootElement;
+  const expected = await exportDiagram(baseline, "sparx");
+  assert.equal(createHash("sha256").update(expected).digest("hex"), "8ed7519c062c28b7dbd25252e0a590dc227f4ee95e4f98979b684973401bb797");
+  assert.deepEqual(await exportDiagram(baseline, "sparx", options), expected);
+  assert.deepEqual(await exportDiagram(parsed, "sparx", options), expected);
+  for (const context of [undefined, options]) {
+    await assert.rejects(exportDiagram(parsed, "drawio", context), { code: "profile-resource-missing" });
+  }
+});
+
+test("configured moddle reader preserves both executable true spellings", async () => {
+  const options = { businessPolicy: policy };
+  for (const flag of ["true", "1"]) {
+    const parsed = await createModdle(options).fromXML(source.replace('isExecutable="false"', `isExecutable="${flag}"`));
+    assert.equal(parsed.elementsById["LX-Other"].isExecutable, true);
+    await assert.rejects(exportDiagram(parsed.rootElement, "drawio", options), { code: "multiple-participants" });
+  }
+});
+
+for (const id of ["LX-D1", "LX-R1", "LX-R3"]) {
+  test(`companion document artifact ${id} requires main process ownership`, async () => {
+    const options = { businessPolicy: policy };
+    const artifact = new RegExp(`<(textAnnotation|association) id="${id}"[^>]*>[\\s\\S]*?</\\1>`).exec(source)[0];
+    const moved = source.replace(artifact, "").replace("</collaboration>", artifact + "</collaboration>");
+    const parsed = await createModdle(options).fromXML(moved);
+    await assert.rejects(exportDiagram(parsed.rootElement, "drawio", options), { code: "invalid-semantics", ids: [id] });
+    await assert.rejects(parseDefinitions(moved, options), { code: "invalid-semantics", ids: [id] });
+  });
+}
+
+test("configured export rejects a second DI edge for an exported relation", async () => {
+  const options = { businessPolicy: policy };
+  const duplicate = '<di:BPMNEdge id="LX-Duplicate-DI" bpmnElement="LX-X6"><d:waypoint x="1" y="2"/><d:waypoint x="3" y="4"/></di:BPMNEdge>';
+  const parsed = await parseDefinitions(source.replace("</di:BPMNPlane>", duplicate + "</di:BPMNPlane>"), options);
+  await assert.rejects(exportDiagram(parsed.rootElement, "drawio", options), { code: "invalid-semantics", ids: ["LX-X6"] });
+});
+
+test("configured export checks stored DI endpoints on hidden application links", async () => {
+  const options = { businessPolicy: policy };
+  const parsed = await parseDefinitions(source.replace('bpmnElement="LX-AppLink2">', 'bpmnElement="LX-AppLink2" targetElement="LX-D1-DI">'), options);
+  await assert.rejects(exportDiagram(parsed.rootElement, "drawio", options), { code: "invalid-semantics", ids: ["LX-AppLink2"] });
+});
+
+for (const direction of ["Both", "LX-Unknown", ""]) {
+  test(`configured export refuses document direction ${JSON.stringify(direction)}`, async () => {
+    const options = { businessPolicy: policy };
+    const parsed = await parseDefinitions(source.replace(/(id="LX-R1"[^>]*associationDirection=")One/, `$1${direction}`), options);
+    await assert.rejects(exportDiagram(parsed.rootElement, "drawio", options), { code: "unsupported-element", ids: ["LX-R1"] });
+  });
+}
+
+test("runtime presentation overrides use the policy token rules", { timeout: 120000 }, async () => {
+  await runInBrowser(fileURLToPath(new URL("./browser/page-r36-presentation.mjs", import.meta.url)),
+    "r36-token-admission", page => page.evaluate(() => window.invalidTokens()), { source, policy, look });
+});
+
+test("policy application case and weight agree across layout, SVG and formatted export", { timeout: 120000 }, async () => {
+  const mixed = source.replace("one\n\ntwo", "MixedCase\n\nTwo").replace("three</text>", "Three</text>");
+  const configured = structuredClone(policy);
+  Object.assign(configured.presentation.looks.find(value => value.alias === look).tokens, { appLabelCase: "none", appLabelWeight: 300 });
+  const { result } = await runInBrowser(fileURLToPath(new URL("./browser/page-r36-presentation.mjs", import.meta.url)),
+    "r36-application-fit", page => page.evaluate(() => window.applicationFit()), { source: mixed, policy: configured, look });
+  assert.deepEqual(result.editor, result.static);
+  assert.deepEqual(result.editor.lines, ["MixedCase", "", "Two", "Three"]);
+  assert.equal(result.editor.weight, "300");
+  assert.deepEqual(result.layout, [result.editor.width, result.editor.height]);
+  assert.deepEqual(result.drawio, { lines: result.editor.lines, size: result.layout });
 });

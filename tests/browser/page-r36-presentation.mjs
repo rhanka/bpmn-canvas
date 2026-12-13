@@ -1,4 +1,6 @@
 import { createBpmnCanvas, renderDiagrams } from "../../dist/index.js";
+import { layoutProcess, parseProcesses } from "../../dist/layout/index.js";
+import { parseDefinitions, export as exportDiagram } from "../../dist/io/index.js";
 
 function capture(root) {
   const element = id => root.querySelector(`[data-element-id="${id}"]`);
@@ -15,12 +17,15 @@ function capture(root) {
   };
   const apps = element("LX-T").querySelectorAll(".annotated-app");
   const rect = apps[0]?.querySelector("rect");
+  const callMarker = element("LX-C1").querySelector(".annotated-marker");
   return {
+    callMarker: { value: callMarker?.getAttribute("data-marker"), className: callMarker?.getAttribute("class") },
     app: { count: apps.length, position: apps[0]?.getAttribute("transform"),
       width: +rect?.getAttribute("width"), height: +rect?.getAttribute("height"),
+      weight: apps[0]?.querySelector("text")?.style.fontWeight || apps[0]?.querySelector("text")?.getAttribute("font-weight"),
       lines: [...(apps[0]?.querySelectorAll("tspan") ?? [])].map(span => span.textContent) },
     hidden: ["LX-App1", "LX-App2", "LX-AppLink1", "LX-AppLink2"].map(id => element(id)?.style.display),
-    edges: { flow: edge("LX-F2"), trigger: edge("LX-X1"), data: edge("LX-X4"), document: edge("LX-R1"),
+    edges: { flow: edge("LX-F2"), trigger: edge("LX-X1"), outgoingTrigger: edge("LX-X2"), data: edge("LX-X4"), document: edge("LX-R1"), sharedDocument: edge("LX-R2"),
       neutral: edge("LX-X6"), neutralDocument: edge("LX-R3") },
     neutralCaption: element("LX-R3")?.querySelector("text")?.textContent,
     branch: label("LX-F0"),
@@ -50,3 +55,36 @@ window.presentation = async () => {
   }
 };
 window.__ready = true;
+
+window.invalidTokens = async () => {
+  const { source, policy, look } = window.__fixture;
+  for (const [field, value] of Object.entries({
+    docLinkArrow: "mystery", dataLinkDash: "", roleLabelCase: "lower", appLabelCase: "lower",
+    appLabelWeight: 0, gatewayLabelWeight: 1001, branchLabelText: 42, branchLabelCase: "lower", branchLabelWeight: 1.5,
+  })) {
+    try {
+      await renderDiagrams(source, { businessPolicy: policy, profile: look, tokens: { [field]: value } });
+    } catch (error) {
+      if (error.code === "profile-schema") continue;
+      throw error;
+    }
+    throw new Error(`Accepted invalid runtime token ${field}`);
+  }
+};
+
+window.applicationFit = async () => {
+  const { source, policy } = window.__fixture;
+  const { editor, static: staticView } = await window.presentation();
+  const [{ proc }] = parseProcesses(source, policy);
+  const layout = await layoutProcess(proc, {}, policy);
+  const options = { businessPolicy: policy };
+  const { rootElement } = await parseDefinitions(source, options);
+  const bytes = await exportDiagram(rootElement, "drawio", options);
+  const doc = new DOMParser().parseFromString(new TextDecoder().decode(bytes), "application/xml");
+  const task = doc.querySelector('mxCell[value="Step #1"]');
+  const app = doc.querySelector(`mxCell[parent="${task.id}"]`);
+  const geometry = app.querySelector("mxGeometry");
+  const { w, h } = layout.apps["LX-T"];
+  return { editor: editor.app, static: staticView.app, layout: [w, h],
+    drawio: { lines: app.getAttribute("value").split("\n"), size: [+geometry.getAttribute("width"), +geometry.getAttribute("height")] } };
+};
