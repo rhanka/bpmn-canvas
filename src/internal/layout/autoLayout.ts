@@ -9,7 +9,7 @@ import { layoutPolicy } from "../legacy-policy.js";
 import { getDi } from "bpmn-js/lib/util/ModelUtil.js";
 import { getExternalLabelMid } from "bpmn-js/lib/util/LabelUtil.js";
 import { getMid } from "diagram-js/lib/layout/LayoutUtil.js";
-import { add as addChild } from "diagram-js/lib/util/Collections.js";
+import { add } from "diagram-js/lib/util/Collections.js";
 
 import type { BpmnCanvasLayoutService } from "../contracts.js";
 import { hasApplicationRole } from "../annotations.js";
@@ -256,7 +256,7 @@ export class AutoLayoutHandler {
         // Match import order: process annotations are imported before deferred connections.
         const index = element.waypoints ? -1 : participant.children.findIndex((child: El) => child.waypoints);
         element.parent = participant;
-        addChild(participant.children, element, index);
+        add(participant.children, element, index);
       }
     }
     for (const ch of context.changes) {
@@ -310,7 +310,7 @@ export class AutoLayoutHandler {
       if (element) {
         const root = participant.parent;
         element.parent = root;
-        addChild(root.children, element, childIndex);
+        add(root.children, element, childIndex);
       }
     }
     // Label DI created by this command is removed again.
