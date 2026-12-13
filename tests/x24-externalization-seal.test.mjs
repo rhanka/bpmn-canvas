@@ -629,6 +629,10 @@ test("x24 seal: every reviewed record of the lexicon binds exactly the occurrenc
     for (const p of list) byPathSha.set(sha(p), p);
   }
   const tokens = new Set();
+  const presentation = json("docs/design/receipts/r36-presentation-export.json");
+  const reviewedPaths = new Set(["src/presentation/annotated/renderer.ts", "src/presentation/annotated/style.ts"]);
+  const reviewedSpans = new Map(presentation.reviewedSpans.map(row => [`${row.path} ${row.token}`, row.spans]));
+  assert.equal(reviewedSpans.size, presentation.reviewedSpans.length);
   let total = 0;
   for (const t of review.tokens) {
     assert.ok(entries.has(t.entry) && HEX64.test(t.literal) && HEX64.test(t.key), `${t.id} token`);
@@ -643,15 +647,26 @@ test("x24 seal: every reviewed record of the lexicon binds exactly the occurrenc
       // A base file is never bound: its occurrences pair with ledger rows (README design decisions 18 and 21).
       assert.ok(!Object.hasOwn(ledger.files, f.file), `${t.id} ${f.file}: a block B file, not a path of the base tree`);
       const bytes = read(path);
-      assert.equal(sha(bytes), f.sha256, `${t.id} ${f.file}: bound bytes unchanged (rebind after a block B reseal, README "Reviewed occurrences")`);
+      const successor = reviewedPaths.has(path) && presentation.supersedesFiles.find(row => row.path === path);
+      if (reviewedPaths.has(path)) assert.ok(successor, path);
+      assert.equal(sha(bytes), successor ? successor.new.sha256 : f.sha256, `${t.id} ${f.file}: bound bytes`);
       const all = scanBytes(path, bytes, lexicon, { reviewed: false }).occurrences.filter((o) => o.entry === t.entry && o.literal === t.literal);
-      assert.deepEqual(all.map((o) => [o.form, o.line, o.column, o.endLine, o.endColumn]), f.spans, `${t.id} ${f.file}: every occurrence of the token is bound`);
+      const key = `${path} ${t.id}`;
+      assert.deepEqual(all.map((o) => [o.form, o.line, o.column, o.endLine, o.endColumn]), successor ? reviewedSpans.get(key) : f.spans,
+        `${t.id} ${f.file}: every occurrence of the token is bound`);
       for (const o of all) assert.equal(o.key, t.key, `${t.id} ${f.file}: key`);
-      assert.equal(scanBytes(path, bytes, lexicon).occurrences.filter((o) => o.entry === t.entry && o.literal === t.literal).length, 0, `${t.id} ${f.file}: reviewed occurrences are not reported`);
+      if (successor) {
+        assert.equal(successor.old.sha256, f.sha256, `${t.id} ${f.file}: reviewed predecessor`);
+        assert.equal(all.length, f.spans.length, `${t.id} ${f.file}: occurrence count`);
+        reviewedSpans.delete(key);
+      } else {
+        assert.equal(scanBytes(path, bytes, lexicon).occurrences.filter((o) => o.entry === t.entry && o.literal === t.literal).length, 0, `${t.id} ${f.file}: reviewed occurrences are not reported`);
+      }
       total += f.spans.length;
     }
   }
   assert.equal(total, 625, "reviewed occurrences");
+  assert.equal(reviewedSpans.size, 0, "all reviewed presentation occurrences verified");
   // Witnesses: another byte, another path or the relaxed scan report the occurrences again.
   const t = review.tokens[0];
   const f = t.files[0];
@@ -956,7 +971,7 @@ const pinOf = (path) => {
   return { bytes: bytes.length, sha256: sha(bytes) };
 };
 
-function verifyR36(successor, pins) {
+function verifyR36(successor, pins, presentation) {
   assert.equal(successor.format, "r36-model-geometry/1");
   assert.equal(successor.baseCommit, "dc99c7f5");
   // Base commit pins for files outside the historical seal chain.
@@ -973,16 +988,40 @@ function verifyR36(successor, pins) {
   ]);
   const successors = new Map(successor.supersedesFiles.map(file => [file.path, file]));
   assert.equal(successors.size, successor.supersedesFiles.length);
+  assert.equal(presentation.format, "r36-presentation-export/1");
+  assert.equal(presentation.baseCommit, "c719c764");
+  const predecessor = "docs/design/receipts/r36-model-geometry.json";
+  assert.deepEqual(presentation.predecessor, {
+    path: predecessor, bytes: 2846, sha256: "f530bc8ca490cd3027a511d1e08b61023305f053463a45d9815fdd8bd691d536",
+  });
+  assert.deepEqual(pinOf(predecessor), { bytes: presentation.predecessor.bytes, sha256: presentation.predecessor.sha256 });
+  const later = new Map();
+  const stylePath = "src/presentation/annotated/style.ts";
+  const expectedLater = new Set([...baseFiles.keys(), stylePath,
+    "src/io/reference-model.ts", "src/presentation/annotated/renderer.ts", "tests/x24-externalization-seal.test.mjs",
+  ]);
+  for (const { path, old, new: current } of presentation.supersedesFiles) {
+    assert.ok(expectedLater.delete(path), `${path}: expected presentation successor`);
+    const base = successors.get(path)?.new ?? pins.get(path) ?? (path === stylePath ? {
+      bytes: 7327, sha256: "8969aa2acf9e2d1b0af574dce6c050943cc7788e6703ec8acdb9c25bdc22329c",
+    } : undefined);
+    assert.ok(base, `${path}: known presentation predecessor`);
+    assert.deepEqual(old, base, `${path}: presentation predecessor`);
+    assert.notDeepEqual(current, old, `${path}: presentation successor changes bytes`);
+    later.set(path, current);
+    if (path === stylePath && !pins.has(path)) assert.deepEqual(pinOf(path), current, `${path}: current presentation bytes`);
+  }
+  assert.equal(expectedLater.size, 0, "all presentation successors are pinned");
   for (const path of baseFiles.keys()) assert.ok(successors.has(path), path);
   for (const { path, old, new: current } of successors.values()) {
     const base = pins.get(path) ?? baseFiles.get(path);
     assert.ok(base, `${path}: known successor predecessor`);
     assert.deepEqual(old, base, `${path}: successor predecessor`);
     assert.notDeepEqual(current, base, `${path}: successor changes bytes`);
-    assert.deepEqual(pinOf(path), current, `${path}: current bytes match the successor`);
+    assert.deepEqual(pinOf(path), later.get(path) ?? current, `${path}: current bytes match the successor`);
   }
   for (const [path, pin] of pins) {
-    if (!successors.has(path)) assert.deepEqual(pinOf(path), pin, `${path}: current bytes match the latest pin`);
+    if (!successors.has(path)) assert.deepEqual(pinOf(path), later.get(path) ?? pin, `${path}: current bytes match the latest pin`);
   }
   const outputs = new Map([
     ["tests/fixtures/configured-layout/1/layout.json", "tests/configured-layout.test.mjs"],
@@ -1091,6 +1130,7 @@ test("x24 seal: the reseal receipts chain the seals and record every changed fil
     for (const f of r.addedFiles) pins.set(f.path, { bytes: f.bytes, sha256: f.sha256 });
   });
   const successor = json("docs/design/receipts/r36-model-geometry.json");
+  const presentation = json("docs/design/receipts/r36-presentation-export.json");
   for (const [list, index, side] of [
     ["supersedesFiles", 0, "old"],
     ["supersedesFiles", 0, "new"],
@@ -1100,10 +1140,17 @@ test("x24 seal: the reseal receipts chain the seals and record every changed fil
     const edited = structuredClone(successor);
     const entry = edited[list][index];
     (side ? entry[side] : entry).sha256 = "0".repeat(64);
-    assert.throws(() => verifyR36(edited, pins),
+    assert.throws(() => verifyR36(edited, pins, presentation),
       error => error instanceof assert.AssertionError && error.message.includes(entry.path));
   }
-  verifyR36(successor, pins);
+  for (const side of ["old", "new"]) {
+    const edited = structuredClone(presentation);
+    const entry = edited.supersedesFiles[0];
+    entry[side].sha256 = "0".repeat(64);
+    assert.throws(() => verifyR36(successor, pins, edited),
+      error => error instanceof assert.AssertionError && error.message.includes(entry.path));
+  }
+  verifyR36(successor, pins, presentation);
   for (const e of sealed) assert.ok(pins.has(e.repoPath), `${e.repoPath} sealed before or added`);
   assert.deepEqual(p2.previousSealFiles.map((f) => f.path), sealed.map((e) => e.repoPath), "the last round pins every file of its previous seal");
   // Every recorded value change is the value at its pointer after its round: the current value, or the old value of

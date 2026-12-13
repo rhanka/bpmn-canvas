@@ -1,0 +1,163 @@
+{
+  "format": "r36-presentation-export/1",
+  "baseCommit": "c719c764",
+  "predecessor": {
+    "path": "docs/design/receipts/r36-model-geometry.json",
+    "bytes": 2846,
+    "sha256": "f530bc8ca490cd3027a511d1e08b61023305f053463a45d9815fdd8bd691d536"
+  },
+  "supersedesFiles": [
+    {
+      "path": "tests/fixtures/layout-corpus/VERSION",
+      "reason": "Record the shared application measurement source digest.",
+      "old": {
+        "bytes": 325,
+        "sha256": "91539768f22f6beb28a976f98477892934030b73a1939db22dfdc4cba0101b8f"
+      },
+      "new": {
+        "bytes": 325,
+        "sha256": "975156b5d393623afcd1400d164163b6522031f9695ed2c130a831b05ff54508"
+      }
+    },
+    {
+      "path": "docs/design/profile-externalization-scope.json",
+      "reason": "Bind the rebuilt distribution and scope scan.",
+      "old": {
+        "bytes": 2536437,
+        "sha256": "02c0852fad3b386bccca1dc46e8d05995d4ae5643c3c36a3feacc35a88cdc897"
+      },
+      "new": {
+        "bytes": 2540023,
+        "sha256": "04fb882d1dbe63b82921eecde504a14dbddc6b0a65fd3bc11a266390ada56f73"
+      }
+    },
+    {
+      "path": "docs/design/receipts/block-b2-p1-scope-successor.json",
+      "reason": "Bind the regenerated scope for the existing verification.",
+      "old": {
+        "bytes": 1225,
+        "sha256": "fb85463d8a6a4049724d17bae38bb11330b107bd56206cd1766ebd5ccfb90cf9"
+      },
+      "new": {
+        "bytes": 1225,
+        "sha256": "1f8ead60c8a450b917e8d9f356b9abfc7f00a137314a74fc87b82885f4596f64"
+      }
+    },
+    {
+      "path": "tests/x24-externalization-seal.test.mjs",
+      "reason": "Verify the second receipt and preserve the earlier pin chain.",
+      "old": {
+        "bytes": 79683,
+        "sha256": "567310cde30ab0e86b013506d3d0cd5f9e0af5368e846ae0c21967e4dda74331"
+      },
+      "new": {
+        "bytes": 82719,
+        "sha256": "7cbc71c1b4b749f469b1255bc1f9e51b989a400f3b663fa32a9d6fec9d90a7a0"
+      }
+    },
+    {
+      "path": "src/io/reference-model.ts",
+      "reason": "Bind the extended strict export projection.",
+      "old": {
+        "bytes": 28657,
+        "sha256": "c6b98d195e882f7f1d337f9834f86cc1a66f179fbe336907492ffbf8b8f12aa7"
+      },
+      "new": {
+        "bytes": 34937,
+        "sha256": "36cf8e687a5a2de5a0ed63bc2e17013b8fbfaad149df007cabf8f756335b1b77"
+      }
+    },
+    {
+      "path": "src/presentation/annotated/renderer.ts",
+      "reason": "Bind the configured renderer and its reviewed spans.",
+      "old": {
+        "bytes": 29505,
+        "sha256": "21a6d2c9638132fdd5bdcc093474567d9d5aa85226a7630b5ef8d6213e76c67d"
+      },
+      "new": {
+        "bytes": 34869,
+        "sha256": "14f3dee65eb8c721db614bfbb7fb5b8591fc92d0db5893cc566f0341fd1a9e8c"
+      }
+    },
+    {
+      "path": "src/presentation/annotated/style.ts",
+      "reason": "Bind the shared relation style selection and its reviewed spans.",
+      "old": {
+        "bytes": 7327,
+        "sha256": "8969aa2acf9e2d1b0af574dce6c050943cc7788e6703ec8acdb9c25bdc22329c"
+      },
+      "new": {
+        "bytes": 8172,
+        "sha256": "6bebcb5893335e91885ac0b89da69115d769ef62a3169fffe43bc0c79f333864"
+      }
+    }
+  ],
+  "reviewedSpans": [
+    {
+      "path": "src/presentation/annotated/renderer.ts",
+      "token": "RV-16",
+      "spans": [
+        [
+          "raw",
+          319,
+          26,
+          319,
+          38
+        ],
+        [
+          "raw",
+          321,
+          40,
+          321,
+          52
+        ]
+      ]
+    },
+    {
+      "path": "src/presentation/annotated/renderer.ts",
+      "token": "RV-18",
+      "spans": [
+        [
+          "raw",
+          27,
+          2,
+          27,
+          10
+        ],
+        [
+          "raw",
+          508,
+          10,
+          508,
+          18
+        ]
+      ]
+    },
+    {
+      "path": "src/presentation/annotated/style.ts",
+      "token": "RV-17",
+      "spans": [
+        [
+          "raw",
+          158,
+          16,
+          158,
+          26
+        ]
+      ]
+    },
+    {
+      "path": "src/presentation/annotated/style.ts",
+      "token": "RV-18",
+      "spans": [
+        [
+          "raw",
+          171,
+          16,
+          171,
+          24
+        ]
+      ]
+    }
+  ]
+}

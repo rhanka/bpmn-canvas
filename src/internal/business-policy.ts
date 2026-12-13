@@ -67,7 +67,11 @@ export function annotationRole(text: string | undefined, policy?: BusinessPolicy
   return matches[0];
 }
 
-export function roleLabel(text: string | undefined, policy?: BusinessPolicy, layout = false): string {
+export function displayCase(text: string, casing?: "none" | "upper"): string {
+  return casing === "upper" ? fullUppercase(text) : text;
+}
+
+export function roleLabel(text: string | undefined, policy?: BusinessPolicy, layout = false, casing?: "none" | "upper"): string {
   const rule = annotationRole(text, policy);
   if (!rule) return text ?? "";
   let value = text ?? "";
@@ -75,7 +79,7 @@ export function roleLabel(text: string | undefined, policy?: BusinessPolicy, lay
   if (rule.trim === "ecma262-2024-start") value = layout && !preserveLines ? value.trim() : value.trimStart();
   value = value.slice(rule.prefix.length);
   value = preserveLines ? value.replace(/^[^\S\r\n]+/, "") : layout ? value.trim() : value.trimStart();
-  return rule.labelCase === "upper" ? fullUppercase(value) : value;
+  return displayCase(value, casing ?? rule.labelCase);
 }
 
 export function applicationHost(element: { readonly $type?: string | undefined; readonly type?: string | undefined; $instanceOf?: (type: string) => boolean }, policy?: BusinessPolicy): boolean {
@@ -92,4 +96,34 @@ export function insertRole(text: string, role: AnnotationRole["role"], policy?: 
   const rule = policy?.classification.annotationRoles.find(rule => rule.role === role);
   if (!rule) throw new ProfileContractError("profile-symbol");
   return rule.prefix + policy!.classification.insertSeparator + text;
+}
+
+/** The configured kinds depend only on stored direction and semantic endpoint types. */
+export function classifyAssociation(direction: string | undefined, source: string, target: string):
+  "neutral" | "document" | "trigger" | "data" | undefined {
+  if (!direction || direction === "None") return "neutral";
+  if (source === "document" || target === "document") return "document";
+  if (direction !== "One") return;
+  if ((source === "call" && target === "start") || (source === "end" && target === "call")) return "trigger";
+  if ((source === "call" && target === "port-in") || (source === "port-out" && target === "call")) return "data";
+}
+
+export function metadataValue(bodies: Iterable<string>, path: readonly string[]): string | undefined {
+  for (const body of bodies) {
+    let value: unknown;
+    try {
+      value = JSON.parse(body);
+    } catch {
+      continue;
+    }
+    for (const key of path) {
+      value = value && typeof value === "object" && Object.hasOwn(value, key)
+        ? (value as Record<string, unknown>)[key] : undefined;
+    }
+    if (typeof value === "string") return value;
+  }
+}
+
+export function metadataEntry<T extends { text?: string }>(documentation: readonly T[] | undefined, path: readonly string[]): T | undefined {
+  return documentation?.find(entry => metadataValue([entry.text ?? ""], path) !== undefined);
 }

@@ -1,4 +1,5 @@
-import { annotationRole, roleLabel, applicationHost, type BusinessPolicy } from "../internal/business-policy.js";
+import { annotationRole, roleLabel, applicationHost, classifyAssociation, metadataEntry, metadataValue, type BusinessPolicy, type ProcessMetadataPolicy } from "../internal/business-policy.js";
+import { measureApplication } from "../internal/textMetrics.js";
 import { factElement, factsOf } from "./facts.js";
 // Ephemeral formatting projection of one immutable moddle Definitions snapshot.
 // Semantic identity, membership, ordering and attachment never come from DI.
@@ -16,12 +17,16 @@ export interface RefNode {
 }
 export interface RefConnection {
   readonly id: string; readonly source: string; readonly target: string;
-  readonly kind: "sequence" | "data" | "document"; readonly label: string; readonly points: readonly RefPoint[];
+  readonly kind: "sequence" | "data" | "document" | "trigger" | "neutral"; readonly label: string; readonly points: readonly RefPoint[];
   readonly semanticOrder: number;
 }
+type RefLane = { readonly id: string; readonly name: string; readonly box: RefBox };
+type ReferenceCompanion = { participant: E; lane: E; laneSet: E };
+type PoolOwner = { collaboration: E; participant: E; companion?: ReferenceCompanion };
 export interface RefPage {
   readonly processId: string; readonly index: number; readonly name: string; readonly pool: RefBox;
-  readonly lanes: ReadonlyArray<{ readonly id: string; readonly name: string; readonly box: RefBox }>;
+  readonly lanes: readonly RefLane[];
+  readonly companion?: { readonly name: string; readonly pool: RefBox; readonly lane: RefLane };
   readonly nodes: ReadonlyMap<string, RefNode>; readonly order: readonly string[]; readonly flowOrder: readonly string[];
   readonly applicationsByHost: ReadonlyMap<string, { readonly box: RefBox; readonly text: string }>; readonly connections: readonly RefConnection[];
 }
@@ -36,6 +41,26 @@ const kind = (e: E): string => e.$type.split(":")[1] ?? "";
 const artifact = (e: E): boolean => ["DataObjectReference", "DataInput", "DataOutput", "TextAnnotation"].includes(kind(e));
 function fail(code: ConstructorParameters<typeof IoError>[0], e: E, message: string): never { throw new IoError(code, message, [e.id ?? ""]); }
 const list = (e: Partial<E>, key: string): E[] => e[key] ?? [];
+
+function referencePair(collaboration: E, roots: readonly E[], metadata: ProcessMetadataPolicy): PoolOwner | undefined {
+  const parts = list(collaboration, "participants");
+  if (parts.length !== 2 || parts[0]!.processRef === parts[1]!.processRef ||
+      parts.some(p => p.processRef?.$type !== "bpmn:Process" || !roots.includes(p.processRef))) return;
+  const isReference = (e: E): boolean => {
+    const doc = metadataEntry<E & { text?: string }>(e.documentation, metadata.kindPath);
+    return !!doc && metadataValue([doc.text ?? ""], metadata.kindPath) === metadata.reference;
+  };
+  const matches = parts.filter(p => isReference(p.processRef));
+  if (matches.length !== 1) return;
+  const reference = matches[0]!, process = reference.processRef;
+  const sets = list(process, "laneSets"), laneSet = sets[0];
+  const lanes = list(laneSet ?? {}, "lanes"), lane = lanes[0];
+  if (process.isExecutable || sets.length !== 1 || lanes.length !== 1 || !lane || !isReference(lane) ||
+      list(lane, "flowNodeRef").length || list(lane.childLaneSet ?? {}, "lanes").length ||
+      list(process, "flowElements").length || list(process, "artifacts").length ||
+      roots.some(root => root !== collaboration && list(root, "participants").some(p => p.processRef === process))) return;
+  return { collaboration, participant: parts.find(p => p !== reference)!, companion: { participant: reference, lane, laneSet: laneSet! } };
+}
 
 function validateIoSpecification(owner: E): void {
   const io = owner.ioSpecification;
@@ -103,6 +128,13 @@ class ProjectionConsumption {
     }
     return facts;
   }
+  metadata(e: E, path: readonly string[]): string | undefined {
+    const doc = metadataEntry<E & { text?: string }>(e.documentation, path);
+    if (!doc) return;
+    this.consume(e, "documentation");
+    this.consume(doc);
+    return metadataValue([doc.text ?? ""], path);
+  }
   io(owner: E): void {
     const io = owner.ioSpecification;
     if (!io || ![...list(io, "dataInputs"), ...list(io, "dataOutputs")].length) return;
@@ -158,8 +190,10 @@ export function validateSemantics(definitions: E, policy?: BusinessPolicy, descr
     const artifacts = list(c, "artifacts");
     if (!artifacts.length) continue;
     const parts = list(c, "participants");
-    if (parts.length > 1) throw new IoError("multiple-participants", "Ambiguous Collaboration artifact ownership", parts.map((p) => p.id));
-    const process = parts[0]?.processRef;
+    const metadata = policy?.classification.metadata;
+    const pair = metadata && referencePair(c, list(definitions, "rootElements"), metadata);
+    if (parts.length > 1 && !pair) throw new IoError("multiple-participants", "Ambiguous Collaboration artifact ownership", parts.map((p) => p.id));
+    const process = (pair?.participant ?? parts[0])?.processRef;
     if (!processes.includes(process)) fail("unsupported-structure", c, "Artifact pool has no root process");
     for (const artifact of artifacts) for (const e of containedElements(artifact)) processOf.set(e, process);
   }
@@ -196,7 +230,7 @@ const boxOf = (shape: E | undefined, e: E): RefBox => {
   if (![b.x, b.y, b.width, b.height].every((n) => typeof n === "number" && Number.isFinite(n)) || b.width < 0 || b.height < 0) return fail("invalid-geometry", e, "Invalid bounds");
   return { x: b.x, y: b.y, w: b.width, h: b.height };
 };
-export function readReferencePages(definitions: BpmnDefinitions, policy?: BusinessPolicy, descriptorUri?: string): RefPage[] {
+export function readReferencePages(definitions: BpmnDefinitions, policy?: BusinessPolicy, descriptorUri?: string, drawio = false): RefPage[] {
   const byId = validateSemantics(definitions, policy, descriptorUri);
   const roots = definitions.rootElements ?? [];
   for (const c of roots) if (c.$type === "bpmn:Collaboration" && c.messageFlows?.length) fail("unsupported-element", c.messageFlows[0], "Message flows are not exported");
@@ -218,23 +252,47 @@ export function readReferencePages(definitions: BpmnDefinitions, policy?: Busine
   const consumed = new ProjectionConsumption(policy);
   consumed.consume(definitions, "rootElements");
   const processes = roots.filter((e) => e.$type === "bpmn:Process");
-  const participants = new Map<E, { collaboration: E; participant: E }>();
+  const metadata = drawio ? policy?.classification.metadata : undefined;
+  const participants = new Map<E, PoolOwner>();
+  const companions = new Set<E>();
   for (const c of roots.filter((e) => e.$type === "bpmn:Collaboration")) {
     const parts = list(c, "participants");
-    if (parts.length > 1) throw new IoError("multiple-participants", "One pool per page", parts.map((p) => p.id));
-    const part = parts[0];
+    let part = parts[0];
+    let companion: PoolOwner["companion"];
+    if (parts.length > 1) {
+      const pair = metadata && referencePair(c, roots, metadata);
+      if (!pair?.companion || !metadata) throw new IoError("multiple-participants", "One pool per page", parts.map((p) => p.id));
+      part = pair.participant;
+      companion = pair.companion;
+      const { participant: reference, lane, laneSet } = companion;
+      const process = reference.processRef;
+      companions.add(process);
+      consumed.consume(reference, "processRef");
+      consumed.consume(process, "laneSets");
+      consumed.consume(laneSet, "lanes");
+      consumed.consume(lane);
+      if (lane.childLaneSet) {
+        consumed.consume(lane, "childLaneSet");
+        consumed.consume(lane.childLaneSet);
+      }
+      consumed.metadata(process, metadata.kindPath);
+      consumed.metadata(lane, metadata.kindPath);
+    }
     if (!part || !processes.includes(part.processRef)) fail("unsupported-structure", c, "Pool has no root process");
     if (participants.has(part.processRef)) fail("multiple-participants", part, "Process has several pools");
-    participants.set(part.processRef, { collaboration: c, participant: part });
+    participants.set(part.processRef, { collaboration: c, participant: part, ...(companion ? { companion } : {}) });
     consumed.consume(c, "participants", "artifacts");
     consumed.consume(part, "processRef");
   }
   if (!processes.length) throw new IoError("no-pages", "No root process");
-  const pages = processes.map((process, index) => readPage(definitions, process, index, participants.get(process), byId, consumed, policy));
+  const pages = processes.filter(process => !companions.has(process)).map((process, index) =>
+    readPage(definitions, process, index, participants.get(process), byId, consumed, policy, !!metadata));
   consumed.assertComplete(definitions);
   return pages;
 }
-function readPage(definitions: E, process: E, index: number, poolOwner: { collaboration: E; participant: E } | undefined, byId: Map<string, E>, consumed: ProjectionConsumption, policy?: BusinessPolicy): RefPage {
+function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwner | undefined, byId: Map<string, E>, consumed: ProjectionConsumption, policy: BusinessPolicy | undefined, configured: boolean): RefPage {
+  const metadata = configured ? policy!.classification.metadata : undefined;
+  if (metadata) consumed.metadata(process, metadata.kindPath);
   consumed.consume(process, "flowElements", "artifacts", "laneSets");
   consumed.io(process);
   const semantic = [...list(process, "flowElements"), ...list(process, "artifacts"), ...list(process.ioSpecification ?? {}, "dataInputs"), ...list(process.ioSpecification ?? {}, "dataOutputs"), ...list(poolOwner?.collaboration ?? {}, "artifacts")];
@@ -246,7 +304,8 @@ function readPage(definitions: E, process: E, index: number, poolOwner: { collab
     if (!(k in FLOW_TAG) && !["DataObject", "DataObjectReference", "DataInput", "DataOutput", "SequenceFlow", "Association", "TextAnnotation"].includes(k)) fail("unsupported-element", e, `${k} is not exported`);
     if (e.flowElements?.length || e.artifacts?.length || e.laneSets?.length) fail(k === "SubProcess" ? "nested-subprocess" : "unsupported-element", e, "Nested content is not exported");
   }
-  const diagram = list(definitions, "diagrams").find((d) => d.plane?.bpmnElement === (poolOwner?.collaboration ?? process) || d.plane?.bpmnElement === process);
+  const diagram = list(definitions, "diagrams").find((d) => d.plane?.bpmnElement === (poolOwner?.collaboration ?? process) ||
+    (!poolOwner?.companion && d.plane?.bpmnElement === process));
   if (!diagram) fail("missing-di", process, "Process without DI");
   const plane = diagram.plane;
   const shapes = new Map<E, E>(), edges = new Map<E, E>();
@@ -263,6 +322,12 @@ function readPage(definitions: E, process: E, index: number, poolOwner: { collab
     }
   }
   const lanes = laneEls.map((l) => ({ id: l.id, name: l.name ?? "", box: boxOf(shapes.get(l), l) }));
+  const reference = poolOwner?.companion;
+  const companion = reference && {
+    name: reference.participant.name ?? "", pool: boxOf(shapes.get(reference.participant), reference.participant),
+    lane: { id: reference.lane.id, name: reference.lane.name ?? "", box: boxOf(shapes.get(reference.lane), reference.lane) },
+  };
+  const externalLane = metadata ? laneEls.map(lane => consumed.metadata(lane, metadata.kindPath)).indexOf(metadata.external) : -1;
   const laneOf = new Map<E, number>();
   laneEls.forEach((l, i) => list(l, "flowNodeRef").forEach((n) => {
     if (!(kind(n) in FLOW_TAG) || !semantic.includes(n) || laneOf.has(n)) fail("invalid-semantics", l, "Invalid flow-node lane membership");
@@ -278,6 +343,10 @@ function readPage(definitions: E, process: E, index: number, poolOwner: { collab
   for (const e of drawable) {
     const k = kind(e), facts = consumed.categoryFacts(e), shape = shapes.get(e), box = boxOf(shape, e);
     consumed.consume(e);
+    if (metadata) {
+      consumed.metadata(e, metadata.actorPath);
+      consumed.metadata(e, metadata.kindPath);
+    }
     if (k in FLOW_TAG) {
       consumed.consume(e, "incoming", "outgoing");
       for (const [field, endpoint] of [["incoming", "targetRef"], ["outgoing", "sourceRef"]] as const) for (const ref of list(e, field)) {
@@ -299,18 +368,21 @@ function readPage(definitions: E, process: E, index: number, poolOwner: { collab
       if (role !== "document") fail("free-annotation", e, "Unrecognised annotation role");
       type = "document"; label = roleLabel(t, policy, true);
     }
-    const li = artifact(e) ? laneEls.indexOf(facts?.lane) : laneOf.get(e);
-    if (artifact(e) && (li === undefined || li < 0)) fail("missing-semantics", e, "Artifact lane is required");
+    let li = artifact(e) ? laneEls.indexOf(facts?.lane) : laneOf.get(e);
+    if (metadata && type === "document" && companion) li = lanes.length;
+    else if (metadata && (type === "port-in" || type === "port-out") && externalLane >= 0) li = externalLane;
+    if (!metadata && artifact(e) && (li === undefined || li < 0)) fail("missing-semantics", e, "Artifact lane is required");
     let target = facts?.process;
     if (k === "CallActivity" && e.calledElement !== undefined) {
       target = list(definitions, "rootElements").find((p) => p.$type === "bpmn:Process" && p.id === e.calledElement);
       if (!target) fail("invalid-semantics", e, "calledElement must identify a root Process");
     }
     const n: RefNode = { id: e.id, type, label, box, semanticOrder: rank.get(e)!, ...(k.endsWith("Gateway") ? { subtype: k === "ParallelGateway" ? "AND" : "OR" } : {}), ...(target ? { calledProcess: target.id } : {}), ...(shape?.label?.bounds ? { labelBox: boxOf(shape.label, e) } : {}) };
-    if (li !== undefined && li >= 0) { n.laneIndex = li; n.laneName = lanes[li]!.name; }
+    if (li !== undefined && li >= 0) { n.laneIndex = li; n.laneName = (lanes[li] ?? companion?.lane)?.name ?? ""; }
     nodes.set(e.id, n);
   }
   const applicationsByHost = new Map<string, { box: RefBox; text: string }>(), usedAnnotations = new Set<string>();
+  const appSources = new Map<string, Set<string>>();
   const relations = semantic.filter((e) => ["SequenceFlow", "Association"].includes(kind(e)));
   const ownerOf = new Map<E, E>();
   for (const e of semantic) if (ACTIVITIES.has(FLOW_TAG[kind(e)]!)) {
@@ -346,27 +418,52 @@ function readPage(definitions: E, process: E, index: number, poolOwner: { collab
       }
     }
     if (k === "SequenceFlow") {
-      if (!semantic.includes(s) || !semantic.includes(t) || !list(s, "outgoing").includes(a) || !list(t, "incoming").includes(a)) fail("invalid-semantics", a, "Flow endpoints and incoming/outgoing must agree");
+      if (!semantic.includes(s) || !semantic.includes(t) || !list(s, "outgoing").includes(a) || !list(t, "incoming").includes(a) ||
+          (metadata && (kind(s) === "EndEvent" || kind(t) === "StartEvent"))) fail("invalid-semantics", a, "Flow endpoints and incoming/outgoing must agree");
     }
     if (k === "Association" && (annotationBoxes.has(s?.id) || annotationBoxes.has(t?.id))) {
       const ann = annotationBoxes.has(s?.id) ? s : t, host = ann === s ? t : s;
-      if (!host || !applicationHost(host, policy)) fail(UNHOSTED_ANNOTATION, ann, "Application needs an activity");
-      if (usedAnnotations.has(ann.id) || applicationsByHost.has(host.id)) fail("unsupported-element", a, "Multiple application attachments are not exported");
+      if (!host || (metadata && !nodes.has(host.id)) || !applicationHost(host, policy)) fail(UNHOSTED_ANNOTATION, ann, "Application needs an activity");
+      if (!metadata && (usedAnnotations.has(ann.id) || applicationsByHost.has(host.id))) fail("unsupported-element", a, "Multiple application attachments are not exported");
+      if (metadata) {
+        const group = appSources.get(host.id) ?? new Set<string>();
+        group.add(ann.id);
+        appSources.set(host.id, group);
+        usedAnnotations.add(ann.id);
+        continue;
+      }
       usedAnnotations.add(ann.id); if (!applicationsByHost.has(host.id)) { applicationsByHost.set(host.id, annotationBoxes.get(ann.id)!); nodes.get(host.id)!.application = annotationBoxes.get(ann.id)!.text; }
       continue;
     }
     if (!nodes.has(s?.id) || !nodes.has(t?.id)) fail("missing-endpoint", a, "Relation endpoint is not exported");
+    const label = metadata && k === "Association" ? consumed.metadata(a, metadata.labelPath) : undefined;
+    if (metadata && k === "Association") {
+      const projected = classifyAssociation(a.associationDirection, nodes.get(s.id)!.type, nodes.get(t.id)!.type);
+      if (!projected) fail("unsupported-element", a, "Unsupported directed association endpoints");
+      ck = projected;
+    }
     if (ck === "document" && nodes.get(s.id)!.type !== "document" && nodes.get(t.id)!.type !== "document") fail("unsupported-element", a, "Association must attach a document");
     const edge = edges.get(a);
     if (!edge || edge.waypoint?.length < 2 || !edge.waypoint) fail("element-without-di", a, "Relation requires DI with two waypoints");
+    if (metadata && ((edge.sourceElement && edge.sourceElement.bpmnElement !== s) ||
+        (edge.targetElement && edge.targetElement.bpmnElement !== t))) fail("invalid-semantics", a, "Stored edge endpoints disagree with the relation");
     const points: RefPoint[] = edge.waypoint.map((p: E) => {
       if (![p.x, p.y].every((n) => typeof n === "number" && Number.isFinite(n))) fail("invalid-geometry", a, "Invalid waypoints");
       return [p.x, p.y] as const;
     });
-    connections.push({ id: a.id, source: s.id, target: t.id, kind: ck, label: ck === "sequence" ? a.name ?? "" : factsOf(a, policy)?.label ?? "", points, semanticOrder: rank.get(a)! });
+    connections.push({ id: a.id, source: s.id, target: t.id, kind: ck, label: ck === "sequence" ? a.name ?? "" : label ?? factsOf(a, policy)?.label ?? "", points, semanticOrder: rank.get(a)! });
   }
   for (const id of annotationBoxes.keys()) if (!usedAnnotations.has(id)) fail(UNHOSTED_ANNOTATION, byId.get(id)!, "Application is not attached");
-  connections.sort((a, b) => Number(a.kind !== "sequence") - Number(b.kind !== "sequence") || a.semanticOrder - b.semanticOrder);
+  for (const [host, group] of appSources) {
+    const n = nodes.get(host)!;
+    const text = [...annotationBoxes].filter(([id]) => group.has(id)).map(([, app]) => app.text).join("\n");
+    const { width: w, height: h } = measureApplication(text, n.box.w, policy!);
+    n.application = text;
+    applicationsByHost.set(host, { text, box: { x: n.box.x + (n.box.w - w) / 2,
+      y: n.box.y + n.box.h - policy!.presentation.layout!.appBadge.overlap, w, h } });
+  }
+  const isFlow = (kind: RefConnection["kind"]) => kind === "sequence" || kind === "trigger";
+  connections.sort((a, b) => Number(!isFlow(a.kind)) - Number(!isFlow(b.kind)) || a.semanticOrder - b.semanticOrder);
   for (const e of drawable.filter(artifact)) {
     const n = nodes.get(e.id); if (!n) continue;
     const facts = factsOf(e, policy), incident = connections.filter((c) => c.kind !== "sequence" && (c.source === n.id || c.target === n.id));
@@ -374,15 +471,23 @@ function readPage(definitions: E, process: E, index: number, poolOwner: { collab
     const roles = new Set(incident.filter((c) => c.kind === "data").map(role));
     if (kind(e) === "DataObjectReference") {
       const direction = facts?.direction ?? (roles.size === 1 ? [...roles][0] : undefined);
-      if (!direction) fail("missing-semantics", e, "Ambiguous or unlinked item requires direction");
+      if (!direction && !metadata) fail("missing-semantics", e, "Ambiguous or unlinked item requires direction");
       n.type = direction === "in" ? "object-in" : "object-out";
     }
     const primary = facts?.primary;
-    const c = primary ? incident.find((a) => a.id === primary.id) : incident[0];
+    const c = primary ? incident.find((a) => a.id === primary.id) : metadata
+      ? incident.find(c => c.kind === (n.type === "document" ? "document" : "data"))
+      : incident[0];
     if (primary && !c) fail("invalid-semantics", e, "Primary association must be incident");
     if (c) {
       const host = c.source === n.id ? c.target : c.source;
       if (!ACTIVITIES.has(nodes.get(host)?.type ?? "")) fail("invalid-semantics", e, "Attachment requires an activity");
+      if (metadata && n.laneIndex === undefined) {
+        const hostLane = nodes.get(host)?.laneIndex;
+        if (hostLane !== undefined) n.laneIndex = hostLane;
+        const hostLaneName = nodes.get(host)?.laneName;
+        if (hostLaneName !== undefined) n.laneName = hostLaneName;
+      }
       n.task = host; n.dir = n.type === "document" ? "doc" : role(c);
     } else n.dir = n.type === "document" ? "doc" : ["object-in", "port-in"].includes(n.type) ? "in" : "out";
   }
@@ -398,5 +503,5 @@ function readPage(definitions: E, process: E, index: number, poolOwner: { collab
   const boxes = [...lanes.map((l) => l.box), ...seq.map((n) => n.box)];
   const x = boxes.length ? Math.min(...boxes.map((b) => b.x)) : 0, y = boxes.length ? Math.min(...boxes.map((b) => b.y)) : 0;
   const pool = poolOwner ? boxOf(shapes.get(poolOwner.participant), poolOwner.participant) : { x, y, w: boxes.length ? Math.max(...boxes.map((b) => b.x + b.w)) - x : 0, h: boxes.length ? Math.max(...boxes.map((b) => b.y + b.h)) - y : 0 };
-  return { processId: process.id, index, name: poolOwner?.participant.name || process.name || `Process ${index + 1}`, pool, lanes, nodes, order, flowOrder, applicationsByHost, connections };
+  return { processId: process.id, index, name: poolOwner?.participant.name || process.name || `Process ${index + 1}`, pool, lanes, nodes, order, flowOrder, applicationsByHost, connections, ...(companion ? { companion } : {}) };
 }

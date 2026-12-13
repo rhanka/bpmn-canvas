@@ -1,4 +1,4 @@
-import type { BusinessPolicy } from "../../internal/business-policy.js";
+import { classifyAssociation, type BusinessPolicy } from "../../internal/business-policy.js";
 import { badgeSize, badgeBoxes, documentRect } from "../../internal/legacy-policy.js";
 // Pure helpers of the `annotated` profile: which elements it draws, colours and
 // the geometry shared with the swimlane layout. Adapted from an internal
@@ -23,7 +23,7 @@ export type AnnotatedShapeKind =
   | "lane"
   | "pool";
 
-export type AnnotatedConnectionKind = "sequence" | "link" | "data-link";
+export type AnnotatedConnectionKind = "sequence" | "link" | "data-link" | "trigger" | "document" | "neutral";
 
 /** The subset of a bpmn-moddle business object the kind decision reads. */
 export interface AnnotatedBoLike {
@@ -93,7 +93,7 @@ export function annotatedKind(bo: AnnotatedBoLike, di: AnnotatedDiFacts = {}, po
 }
 
 /** The annotated connection style of a business object, or `undefined` to leave it upstream. */
-export function annotatedConnectionKind(bo: AnnotatedBoLike): AnnotatedConnectionKind | undefined {
+export function annotatedConnectionKind(bo: AnnotatedBoLike, policy?: BusinessPolicy, source?: AnnotatedBoLike, target?: AnnotatedBoLike): AnnotatedConnectionKind | undefined {
   switch (bo.$type) {
     case "bpmn:SequenceFlow":
       // Conditional and default flows carry markers the annotated does not draw.
@@ -101,6 +101,20 @@ export function annotatedConnectionKind(bo: AnnotatedBoLike): AnnotatedConnectio
       if (bo.sourceRef && bo.sourceRef.default === bo) return undefined;
       return "sequence";
     case "bpmn:Association":
+      if (policy?.classification.metadata && source && target) {
+        const endpointKind = (end: AnnotatedBoLike): string => {
+          switch (end.$type) {
+            case "bpmn:CallActivity": return "call";
+            case "bpmn:StartEvent": return "start";
+            case "bpmn:EndEvent": return "end";
+            case "bpmn:DataInput": return "port-in";
+            case "bpmn:DataOutput": return "port-out";
+            default: return annotatedKind(end, {}, policy) === "document" ? "document" : "";
+          }
+        };
+        const kind = classifyAssociation(bo.associationDirection, endpointKind(source), endpointKind(target));
+        return kind === "data" ? "data-link" : kind;
+      }
       return bo.associationDirection && bo.associationDirection !== "None" ? undefined : "link";
     case "bpmn:DataInputAssociation":
     case "bpmn:DataOutputAssociation":

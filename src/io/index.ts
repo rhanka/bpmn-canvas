@@ -50,8 +50,14 @@ export async function parseDefinitions(xml: string, options?: IoOptions): Promis
   const lexicalDescriptor = options?.descriptor ? structuredClone(options.descriptor) : undefined;
   const orderField = options?.businessPolicy?.exportFacts?.properties.order;
   if (lexicalDescriptor && orderField) for (const type of lexicalDescriptor.types) for (const property of type.properties ?? []) if (property.name.split(":").at(-1) === orderField.split(":").at(-1)) property.type = "String";
+  const configured = !!options?.businessPolicy?.classification.metadata;
   let wire;
-  try { wire = await new BpmnModdle(lexicalDescriptor ? { [lexicalDescriptor.prefix]: lexicalDescriptor } : {}).fromXML(xml); }
+  try {
+    const reader = new BpmnModdle(lexicalDescriptor ? { [lexicalDescriptor.prefix]: lexicalDescriptor } : {});
+    // The typed reader treats the XML Boolean spelling "1" as false.
+    if (configured) reader.getType("bpmn:Process").$descriptor.propertiesByName.isExecutable.type = "String";
+    wire = await reader.fromXML(xml);
+  }
   catch (error) { throw new IoError("invalid-xml", String(error)); }
   for (const e of containedElements(wire.rootElement)) for (const v of e.extensionElements?.values ?? []) {
     if (v.$type !== options?.businessPolicy?.exportFacts?.extensionType || !orderField || v[orderField] === undefined) continue;
@@ -71,6 +77,11 @@ export async function parseDefinitions(xml: string, options?: IoOptions): Promis
   try { parsed = await new BpmnModdle(packagesOf(options), { nsMap }).fromXML(xml); }
   catch (error) { throw new IoError("invalid-xml", String(error)); }
   const root = parsed.rootElement as BpmnDefinitions;
+  if (configured) for (const process of root.rootElements ?? []) {
+    if (process.$type !== "bpmn:Process") continue;
+    const executable = wire.elementsById[process.id]?.isExecutable?.trim();
+    if (executable === "1" || executable === "true") process.isExecutable = true;
+  }
   // Required namespace versions are checked on resolved model extensions, not text.
   validateSemantics(root, options?.businessPolicy, options?.descriptor?.uri);
   if (parsed.warnings.length) {
@@ -103,7 +114,7 @@ async function exportModel(definitions: BpmnDefinitions, format: ExportFormat, o
     return new TextEncoder().encode(serialized.xml);
   }
   if (format !== "drawio" && format !== "sparx") throw new IoError("unsupported-model", "Unknown export format");
-  const pages = readReferencePages(definitions, options?.businessPolicy, options?.descriptor?.uri);
+  const pages = readReferencePages(definitions, options?.businessPolicy, options?.descriptor?.uri, format === "drawio");
   const config = fixedConfig ??= freeze(resolveConfig({}));
   return new TextEncoder().encode(format === "drawio" ? referenceDrawio(pages, { ...config, ...options }) : referenceSparx(pages, { ...config, ...options }));
 }
