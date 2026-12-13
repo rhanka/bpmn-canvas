@@ -49,7 +49,7 @@ export function diagramCollaboration(doc: Document, diagramId?: string): string 
 }
 
 /** Prepare flat collaborations before the diagram importer or layout projection reads them. */
-export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy, collaborationId?: string): boolean {
+export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy, collaborationId?: string, movedArtifacts?: Element[]): boolean {
   const metadata = policy?.classification.metadata;
   const config = metadata?.normalization;
   const root = doc.documentElement;
@@ -212,6 +212,7 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
       if (!links.length || !links.every(link =>
         processIds.has(link.getAttribute("sourceRef") ?? "") || processIds.has(link.getAttribute("targetRef") ?? ""))) continue;
       process.append(annotation, ...links);
+      movedArtifacts?.push(annotation, ...links);
       changed = true;
     }
     const documents = children(process, "textAnnotation").filter(hasReferenceRole);

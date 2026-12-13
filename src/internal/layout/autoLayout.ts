@@ -9,6 +9,7 @@ import { layoutPolicy } from "../legacy-policy.js";
 import { getDi } from "bpmn-js/lib/util/ModelUtil.js";
 import { getExternalLabelMid } from "bpmn-js/lib/util/LabelUtil.js";
 import { getMid } from "diagram-js/lib/layout/LayoutUtil.js";
+import { add as addChild } from "diagram-js/lib/util/Collections.js";
 
 import type { BpmnCanvasLayoutService } from "../contracts.js";
 import { hasApplicationRole } from "../annotations.js";
@@ -129,8 +130,8 @@ export function layoutChanges(registry: El, participant: El, lay: ProcessLayout,
 }
 
 /** Layout input of every participant's process, read from the diagram XML. */
-export function processesByParticipant(xml: string, registry: El, policy?: BusinessPolicy, collaborationId?: string): Array<{ participant: El; proc: LayoutProcessInput }> {
-  const parsed = new Map(parseProcessesForCollaboration(xml, policy, collaborationId).map((p) => [p.id, p.proc]));
+export function processesByParticipant(xml: string, registry: El, policy?: BusinessPolicy, collaborationId?: string, movedArtifacts?: Element[]): Array<{ participant: El; proc: LayoutProcessInput }> {
+  const parsed = new Map(parseProcessesForCollaboration(xml, policy, collaborationId, movedArtifacts).map((p) => [p.id, p.proc]));
   return registry
     .getAll()
     .filter((e: El) => e.type === "bpmn:Participant" && e.businessObject?.processRef)
@@ -162,7 +163,8 @@ const sameWaypoints = (el: El, pts: Point[]): boolean => {
 const ownerId = (el: El): string => (el.type === "label" ? el.labelTarget?.id : el.id);
 
 type Saved = { element: El; bounds?: { x: number; y: number; width: number; height: number }; di?: unknown; waypoints?: unknown; diWaypoints?: unknown };
-type Context = { prepare?: () => void; changes: LayoutChange[]; reroute?: El[]; saved?: Saved[]; createdLabels?: El[] };
+type ArtifactMove = { artifact: El; from: El; participant: El; element?: El; index?: number; childIndex?: number };
+type Context = { prepare?: () => void; changes: LayoutChange[]; artifactMoves?: ArtifactMove[]; reroute?: El[]; saved?: Saved[]; createdLabels?: El[] };
 
 /**
  * The `bpmnCanvas.autoLayout` command: the whole re-layout is one undo step.
@@ -241,6 +243,22 @@ export class AutoLayoutHandler {
   execute(context: Context): El[] {
     const saved: Saved[] = [];
     const created: El[] = [];
+    for (const move of context.artifactMoves ?? []) {
+      const { artifact, from, participant, element } = move;
+      const to = participant.businessObject.processRef;
+      const artifacts = from.get("artifacts");
+      move.index = artifacts.indexOf(artifact);
+      artifacts.splice(move.index, 1);
+      to.get("artifacts").push(artifact);
+      artifact.$parent = to;
+      if (element) {
+        move.childIndex = element.parent.children.indexOf(element);
+        // Match import order: process annotations are imported before deferred connections.
+        const index = element.waypoints ? -1 : participant.children.findIndex((child: El) => child.waypoints);
+        element.parent = participant;
+        addChild(participant.children, element, index);
+      }
+    }
     for (const ch of context.changes) {
       if (ch.reverseAssociation) this.reverseAssociation(ch.element);
       if (ch.bounds) this.setBounds(ch.element, ch.bounds, saved, created);
@@ -263,7 +281,8 @@ export class AutoLayoutHandler {
     }
     context.saved = saved;
     context.createdLabels = created;
-    const touched = [...context.changes.map((c) => c.element), ...(context.reroute ?? []), ...(context.reroute ?? []).map((c) => c.label)];
+    const touched = [...context.changes.map((c) => c.element), ...(context.artifactMoves ?? []).map(move => move.element),
+      ...(context.reroute ?? []), ...(context.reroute ?? []).map((c) => c.label)];
     return [...new Set(touched.filter(Boolean))];
   }
 
@@ -283,11 +302,23 @@ export class AutoLayoutHandler {
     for (const ch of context.changes) {
       if (ch.reverseAssociation) this.reverseAssociation(ch.element);
     }
+    for (const { artifact, from, participant, element, index, childIndex } of [...(context.artifactMoves ?? [])].reverse()) {
+      const artifacts = participant.businessObject.processRef.get("artifacts");
+      artifacts.splice(artifacts.indexOf(artifact), 1);
+      from.get("artifacts").splice(index, 0, artifact);
+      artifact.$parent = from;
+      if (element) {
+        const root = participant.parent;
+        element.parent = root;
+        addChild(root.children, element, childIndex);
+      }
+    }
     // Label DI created by this command is removed again.
     for (const di of context.createdLabels ?? []) delete di.label;
     // A label reported as changed would make bpmn-js write its label DI back (shape.changed ->
     // updateBounds), so labels are repainted directly and kept out of the dirty set.
-    const touched = [...context.changes.map((c) => c.element), ...(context.reroute ?? []), ...(context.reroute ?? []).map((c) => c.label)];
+    const touched = [...context.changes.map((c) => c.element), ...(context.artifactMoves ?? []).map(move => move.element),
+      ...(context.reroute ?? []), ...(context.reroute ?? []).map((c) => c.label)];
     const dirty: El[] = [];
     for (const el of new Set(touched.filter(Boolean))) {
       if (el.type === "label") {
@@ -470,12 +501,15 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
     const collaborationId = activeRoot?.type === "bpmn:Collaboration" ? activeRoot.businessObject.id : undefined;
     const layouts: Array<{ participant: El; lay: ProcessLayout }> = [];
     const neededOwners = new Map<string, string>();
-    for (const { participant, proc } of processesByParticipant(xml, registry, this.businessPolicy, collaborationId)) {
+    const movedArtifacts: Element[] = [];
+    const laidOutProcesses = new Map<string, El>();
+    for (const { participant, proc } of processesByParticipant(xml, registry, this.businessPolicy, collaborationId, movedArtifacts)) {
       // The flat layout cannot resize a parent lane while preserving its nested lanes.
       if (configured && hasNestedLanes(participant.businessObject.processRef)) continue;
       const lay = await layoutProcess(proc, {}, this.businessPolicy);
       if (!alive()) throw abortError();
       layouts.push({ participant, lay });
+      laidOutProcesses.set(participant.businessObject.processRef.id, participant);
       if (collaborationId === undefined || !this.businessPolicy?.classification.metadata?.normalization) continue;
       if (lay.companion) {
         const { participantId, laneId } = lay.companion;
@@ -487,6 +521,19 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
       }
     }
 
+    const artifactMoves: ArtifactMove[] = [];
+    if (collaborationId !== undefined && movedArtifacts.length) {
+      const from = activeRoot.businessObject;
+      const byId = new Map<string, El>(from.get("artifacts").map((artifact: El) => [artifact.id, artifact]));
+      for (const projected of movedArtifacts) {
+        const artifact = byId.get(projected.id);
+        const participant = laidOutProcesses.get(projected.parentElement!.id);
+        const element = registry.get(projected.id);
+        if (artifact && participant) artifactMoves.push({
+          artifact, from, participant, element: element?.parent === activeRoot ? element : undefined,
+        });
+      }
+    }
     const owners: OwnerShape[] = [];
     if (neededOwners.size) {
       const doc = new DOMParser().parseFromString(xml, "application/xml");
@@ -504,12 +551,13 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
       const missing: string[] = [];
       const changes = layouts.flatMap(({ participant, lay }) =>
         layoutChanges(registry, participant, lay, missing, this.businessPolicy));
-      return this.layoutResult(registry, changes, missing, configured);
+      return this.layoutResult(registry, changes, missing, configured, artifactMoves);
     };
     if (owners.length) {
       let skipped: string[] = [];
       const context: Context = {
         changes: [],
+        artifactMoves,
         prepare: () => {
           restoreOwners(this.bpmnjs, activeRoot, owners);
           const result = finish();
@@ -521,16 +569,17 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
       };
       this.commandStack.execute(COMMAND, context);
       return {
-        changed: new Set([...context.changes.map(change => ownerId(change.element)), ...owners.map(owner => owner.semantic.id)]).size,
+        changed: new Set([...context.changes.map(change => ownerId(change.element)),
+          ...artifactMoves.map(move => move.artifact.id), ...owners.map(owner => owner.semantic.id)]).size,
         skipped,
       };
     }
     const { effective, reroute, changed, skipped } = finish();
-    if (effective.length) this.commandStack.execute(COMMAND, { changes: effective, reroute });
+    if (effective.length || artifactMoves.length) this.commandStack.execute(COMMAND, { changes: effective, reroute, artifactMoves });
     return { changed, skipped };
   }
 
-  private layoutResult(registry: El, changes: LayoutChange[], missing: string[], configured: boolean) {
+  private layoutResult(registry: El, changes: LayoutChange[], missing: string[], configured: boolean, artifactMoves: ArtifactMove[]) {
     const boundary = boundaryChanges(registry, changes);
     changes.push(...boundary.changes);
     const reroute: El[] = changes.length
@@ -540,7 +589,7 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
     const effective = changes.filter((c) => c.reverseAssociation || (c.bounds
       ? !sameLayoutBounds(c.element, c.bounds, configured)
       : c.waypoints ? !sameWaypoints(c.element, c.waypoints) : false));
-    const changed = new Set(effective.map((c) => ownerId(c.element))).size;
+    const changed = new Set([...effective.map((c) => ownerId(c.element)), ...artifactMoves.map(move => move.artifact.id)]).size;
 
     // Nothing is dropped silently: every shape or connection that was not laid out is listed.
     const skipped = new Set<string>(missing);

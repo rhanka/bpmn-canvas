@@ -35,6 +35,41 @@ function unconfiguredPolicy() {
   return legacyPolicy;
 }
 
+test("M9 explicitly unset layout settings preserve main's parse bytes", () => {
+  const omitted = unconfiguredPolicy();
+  const expected = JSON.stringify(parseProcesses(xml(), omitted));
+  assert.equal(createHash("sha256").update(expected).digest("hex"),
+    "7f183a3a33741e8d35bf5263b4360b9cf948657abf0cceb7204f78e4039ebf9e");
+  const unset = unconfiguredPolicy();
+  unset.classification.metadata = undefined;
+  unset.presentation.layout.reservedBands = undefined;
+  assert.equal(JSON.stringify(parseProcesses(xml(), unset)), expected);
+});
+
+test("M9 explicitly unset layout settings preserve main's layout bytes", async () => {
+  const proc = { lanes: [{ nodes: [{ type: "task", label: "LX-T" }] }], connections: [] };
+  const omitted = unconfiguredPolicy();
+  const expected = JSON.stringify(await layoutProcess(proc, {}, omitted));
+  assert.equal(createHash("sha256").update(expected).digest("hex"),
+    "2cd073baa95a69f61fe03d5791bf3273e60ad67709772756a996cf8a7fa62b31");
+  const unset = unconfiguredPolicy();
+  unset.presentation.layout.reservedBands = undefined;
+  assert.equal(JSON.stringify(await layoutProcess(proc, {}, unset)), expected);
+});
+
+test("M9 explicitly unset optional configured fields behave like omission", async () => {
+  const unset = structuredClone(policy);
+  unset.classification.metadata.normalization = undefined;
+  Object.assign(unset.presentation.layout.reservedBands, {
+    referenceMargin: undefined, referenceDepartureOffset: undefined, itemDepartureOffset: undefined,
+    hostApproachOffset: undefined, routeBelowApplication: undefined, dataOrder: undefined,
+  });
+  const expected = parseProcesses(xml(), policy);
+  assert.equal(JSON.stringify(parseProcesses(xml(), unset)), JSON.stringify(expected));
+  assert.equal(JSON.stringify(await layoutProcess(expected[0].proc, {}, unset)),
+    JSON.stringify(await layoutProcess(expected[0].proc, {}, policy)));
+});
+
 test("the unconfigured public API preserves main's fractional badge height", async () => {
   const legacyPolicy = unconfiguredPolicy();
   legacyPolicy.presentation.layout.appBadge.height = 30.5;

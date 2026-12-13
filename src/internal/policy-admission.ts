@@ -5,8 +5,9 @@ import type { BusinessPolicy } from "./business-policy.js";
 
 type Rule = Record<string, any>;
 const same = (a: unknown, b: unknown): boolean => canonicalDigest(a) === canonicalDigest(b);
-function conforms(value: any, rule: Rule): boolean {
-  if (rule.$ref) return conforms(value, rule.$ref.split("/").slice(1).reduce((s: any, k: string) => s[k], schema));
+function conforms(value: any, rule: Rule, runtime = false): boolean {
+  if (value === undefined) return false;
+  if (rule.$ref) return conforms(value, rule.$ref.split("/").slice(1).reduce((s: any, k: string) => s[k], schema), runtime);
   if (rule.const !== undefined && !same(value, rule.const)) return false;
   if (rule.enum && !rule.enum.some((v: unknown) => same(value, v))) return false;
   if (rule.allOf && !rule.allOf.every((r: Rule) => conforms(value, r))) return false;
@@ -20,7 +21,11 @@ function conforms(value: any, rule: Rule): boolean {
         key in value && !Object.hasOwn(value, key))) return false;
     if (rule.required?.some((key: string) => !Object.hasOwn(value, key))) return false;
     for (const key of Object.getOwnPropertyNames(value)) {
-      if (rule.properties && Object.hasOwn(rule.properties, key)) { if (!conforms(value[key], rule.properties[key])) return false; }
+      if (rule.properties && Object.hasOwn(rule.properties, key)) {
+        const field = value[key];
+        if (runtime && field === undefined && !rule.required?.includes(key)) continue;
+        if (!conforms(field, rule.properties[key], runtime)) return false;
+      }
       else if (rule.additionalProperties === false) return false;
     }
   } else if (rule.type === "array") {
@@ -49,8 +54,10 @@ export function validateLayoutPolicyFields(policy?: BusinessPolicy): void {
     [metadata, "normalization", classification.normalization],
     [layout, "reservedBands", geometry],
   ] as const) {
-    if (parent && key in parent && (!Object.hasOwn(parent, key) ||
-        !conforms((parent as Rule)[key], rule))) throw new ProfileContractError("profile-schema");
+    if (!parent || !(key in parent)) continue;
+    if (!Object.hasOwn(parent, key)) throw new ProfileContractError("profile-schema");
+    const field = (parent as Rule)[key];
+    if (field !== undefined && !conforms(field, rule, true)) throw new ProfileContractError("profile-schema");
   }
 }
 

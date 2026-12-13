@@ -243,7 +243,13 @@ test("M1 explicit diagram selection scopes normalization, projection and skipped
   assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
 });
 
-test("M2 auto-layout reverses a directed document association after switching diagrams", { timeout: 120000 }, async () => {
+test("M2 auto-layout reverses a directed document association after switching diagrams", { timeout: 120000 }, () =>
+  checkDocumentLayoutAfterSwitch(false));
+
+test("M8 auto-layout moves document artifacts to the main process after switching diagrams", { timeout: 120000 }, () =>
+  checkDocumentLayoutAfterSwitch(true));
+
+async function checkDocumentLayoutAfterSwitch(collaborationOwned) {
   const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
   const configured = structuredClone(policy);
   configured.classification.metadata.normalization = {
@@ -259,6 +265,10 @@ test("M2 auto-layout reverses a directed document association after switching di
   const edge = active.getElementById("LX-R1-DI");
   edge.setAttribute("sourceElement", "LX-T-DI");
   edge.setAttribute("targetElement", "LX-D1-DI");
+  const artifacts = ["LX-D1", "LX-R1", "LX-R2", "LX-R3"];
+  if (collaborationOwned) {
+    active.getElementById("LX-Z").append(...artifacts.map(id => active.getElementById(id)));
+  }
   inactive.documentElement.append(...[...active.documentElement.children].map(child => inactive.importNode(child, true)));
   const name = "LX-Switch";
   const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
@@ -276,6 +286,12 @@ test("M2 auto-layout reverses a directed document association after switching di
   assert.deepEqual(refs(run.before, "LX-R1-DI", diEndpoints), ["LX-T-DI", "LX-D1-DI"]);
   assert.deepEqual(refs(run.saved, "LX-R1-DI", diEndpoints), ["LX-D1-DI", "LX-T-DI"]);
   assert.deepEqual(refs(run.saved, "LX-R3", endpoints), refs(run.before, "LX-R3", endpoints));
+  const before = parser.parseFromString(run.before, "application/xml");
+  const saved = parser.parseFromString(run.saved, "application/xml");
+  for (const id of artifacts) {
+    assert.equal(before.getElementById(id).parentElement.id, collaborationOwned ? "LX-Z" : "LX-Main", id);
+    assert.equal(saved.getElementById(id).parentElement.id, "LX-Main", id);
+  }
   const document = run.geometry.shapes["LX-D1"];
   const activity = run.geometry.shapes["LX-T"];
   const route = run.geometry.edges["LX-R1"];
@@ -287,4 +303,4 @@ test("M2 auto-layout reverses a directed document association after switching di
   assert.equal(run.reopenedXml, run.saved);
   assert.deepEqual(run.repeated, { changed: 0, skipped: [] });
   assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
-});
+}

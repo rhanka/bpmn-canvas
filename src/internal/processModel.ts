@@ -48,11 +48,11 @@ export function parseProcesses(xml: string, policy?: BusinessPolicy): ParsedProc
   return parseProcessesForCollaboration(xml, policy);
 }
 
-export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string): ParsedProcess[] {
+export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string, movedArtifacts?: Element[]): ParsedProcess[] {
   validateLayoutPolicyFields(policy);
   if (typeof DOMParser === "undefined") throw new Error("parseProcesses needs a DOM (DOMParser)");
   const doc = new DOMParser().parseFromString(xml, "application/xml");
-  if (policy?.classification.metadata?.normalization) normalizeProcessDocument(doc, policy, collaborationId);
+  if (policy?.classification.metadata?.normalization) normalizeProcessDocument(doc, policy, collaborationId, movedArtifacts);
   const roots = [...doc.documentElement.children];
   // bpmn-js keeps annotations / associations moved or created on a
   // collaboration diagram in the collaboration (bpmn_edit does the same).
