@@ -136,7 +136,7 @@ export function processesByParticipant(xml: string, registry: El, policy?: Busin
 const sameBounds = (el: El, b: Box): boolean => el.x === b.x && el.y === b.y && el.width === b.w && el.height === b.h;
 function hasNestedLanes(container: El): boolean {
   return (container.laneSets ?? []).some((set: El) =>
-    (set.lanes ?? []).some((lane: El) => lane.childLaneSet)) ||
+    (set.lanes ?? []).some((lane: El) => (lane.childLaneSet?.lanes?.length ?? 0) >= 1)) ||
     (container.flowElements ?? []).some(hasNestedLanes);
 }
 

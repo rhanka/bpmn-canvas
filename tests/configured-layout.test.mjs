@@ -70,6 +70,14 @@ test("a reference process with a child lane cannot become a companion", () => {
   assert.deepEqual(parsed.map(p => p.id), ["LX-Main", "LX-Other"]);
 });
 
+test("a reference process with an empty child lane set can become a companion", () => {
+  const empty = xml().replace("</lane></laneSet></process>",
+    '<childLaneSet id="LX-ChildLanes"/></lane></laneSet></process>');
+  const parsed = parseProcesses(empty, policy);
+  assert.deepEqual(parsed.map(p => p.id), ["LX-Main"]);
+  assert.equal(parsed[0].proc.companion?.participantId, "LX-OtherPool");
+});
+
 test("reserved relations dock on the sides prescribed by each band", async () => {
   const [{ proc }] = parseProcesses(xml(), policy);
   const { connections, edges, nodes } = await layoutProcess(proc, {}, policy);

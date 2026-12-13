@@ -99,7 +99,8 @@ export function parseProcessesForCollaboration(xml: string, policy?: BusinessPol
         [...process.children].some(el => !["documentation", "extensionElements", "laneSet"].includes(local(el)))) continue;
     const [lane] = lanes;
     if (!lane || metadataText(lane, metadata.kindPath) !== metadata.reference ||
-        kids(lane, "flowNodeRef").length || kids(lane, "childLaneSet").length) continue;
+        kids(lane, "flowNodeRef").length ||
+        kids(lane, "childLaneSet").some(set => kids(set, "lane").length >= 1)) continue;
     companions.set(main.process, {
       kind: "reference", participantId: idOf(participant), processId: idOf(process), laneId: idOf(lane),
       name: participant.getAttribute("name") ?? "", nodes: [],

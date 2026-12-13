@@ -84,6 +84,36 @@ test("configured auto-layout preserves saved containment of nested lanes after r
   assert.deepEqual(run.afterReopen, { changed: 0, skipped: run.first.skipped });
 });
 
+test("configured layout includes the participant with an empty child lane set", { timeout: 120000 }, async (t) => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const empty = diagram(cases.roles).replace(/(<lane id="LX-z"[^>]*>.*?)<\/lane>/s,
+    '$1<childLaneSet id="LX-ChildLanes"/></lane>');
+  const populated = empty
+    .replace('<childLaneSet id="LX-ChildLanes"/>',
+      '<childLaneSet id="LX-ChildLanes"><lane id="LX-Child"/></childLaneSet>')
+    .replace("</di:BPMNPlane>",
+      '<di:BPMNShape id="LX-Child-DI" bpmnElement="LX-Child" isHorizontal="true"><dc:Bounds x="100" y="170" width="80" height="50"/></di:BPMNShape></di:BPMNPlane>');
+  const { result } = await runInBrowser(entry, "LX-Empty", page => page.evaluate(() => window.configuredLayout()),
+    { cases: ["LX-Imported", "LX-Deleted"], diagrams: { "LX-Imported": empty, "LX-Deleted": populated },
+      policy, removeLane: { "LX-Deleted": "LX-Child" } });
+  const golden = new URL("./fixtures/configured-layout/1/di.json", import.meta.url);
+  const expected = JSON.parse(readFileSync(golden, "utf8")).roles;
+  for (const [name, run] of Object.entries(result)) {
+    await t.test(name, () => {
+      for (const xml of [run.before, run.reopenedXml]) {
+        const doc = new DOMParser().parseFromString(xml, "text/xml");
+        const childLaneSet = doc.querySelector('[id="LX-z"] > [id="LX-ChildLanes"]');
+        assert.equal(childLaneSet?.children.length, 0);
+      }
+      assert.ok(run.first.changed > 0, JSON.stringify(run.first));
+      assert.deepEqual(run.first.skipped, []);
+      assert.deepEqual(run.geometry, expected);
+      assert.deepEqual(run.reopened, expected);
+      assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
+    });
+  }
+});
+
 test("configured geometry applies by ID and survives undo and save/reopen", { timeout: 120000 }, async () => {
   const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
   const diagrams = Object.fromEntries(Object.entries(cases).map(([name, options]) => [name, diagram(options)]));
