@@ -304,3 +304,100 @@ async function checkDocumentLayoutAfterSwitch(collaborationOwned) {
   assert.deepEqual(run.repeated, { changed: 0, skipped: [] });
   assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
 }
+
+test("auto-layout applies the switched diagram's normalization deltas in one undo step", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const configured = structuredClone(policy);
+  configured.classification.metadata.normalization = {
+    externalLaneName: "LX-External", referenceLaneName: "LX-Reference", referenceParticipantName: "LX-Caption",
+    externalCalls: "all",
+  };
+  const parser = new DOMParser();
+  // The collaboration opened at import is already normalized; the second one keeps a call in an
+  // ordinary lane, its external lane below it and its pools in the stored order.
+  const pending = diagram()
+    .replaceAll("LX-", "LX-B-")
+    // The bands and annotation prefixes belong to the profile: only the element ids take the prefix.
+    .replaceAll('"LX-B-X"', '"LX-X"').replaceAll('"LX-B-R"', '"LX-R"').replaceAll('"LX-B-C"', '"LX-C"')
+    .replaceAll("[LX-B-D]", "[LX-D]").replaceAll("[LX-B-A]", "[LX-A]")
+    .replace("<flowNodeRef>LX-B-T</flowNodeRef></lane>", "<flowNodeRef>LX-B-T</flowNodeRef><flowNodeRef>LX-B-C1</flowNodeRef></lane>")
+    .replace("<flowNodeRef>LX-B-C1</flowNodeRef><flowNodeRef>LX-B-C2</flowNodeRef>", "<flowNodeRef>LX-B-C2</flowNodeRef>")
+    .replace(/<participant id="LX-B-MainPool"([^>]*)\/>(\s*)<participant id="LX-B-OtherPool"([^>]*)\/>/,
+      '<participant id="LX-B-OtherPool"$3/>$2<participant id="LX-B-MainPool"$1/>');
+  const active = parser.parseFromString(diagram(), "application/xml");
+  const imported = parser.parseFromString(pending, "application/xml");
+  active.documentElement.append(...[...imported.documentElement.children].map(child => active.importNode(child, true)));
+  const name = "LX-SwitchDeltas";
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: active.documentElement.outerHTML },
+      selectDiagramIds: { [name]: "LX-B-Diagram" }, policy: configured });
+  const lanes = doc => [...doc.getElementById("LX-B-Lanes").children].filter(el => el.localName === "lane").map(el => el.id);
+  const pools = doc => [...doc.getElementById("LX-B-Z").children].filter(el => el.localName === "participant").map(el => el.id);
+  const members = (doc, lane) => [...doc.getElementById(lane).getElementsByTagName("flowNodeRef")].map(ref => ref.textContent);
+  const before = parser.parseFromString(run.before, "application/xml");
+  const saved = parser.parseFromString(run.saved, "application/xml");
+  assert.deepEqual(pools(before), ["LX-B-OtherPool", "LX-B-MainPool"]);
+  assert.deepEqual(lanes(before), ["LX-B-z", "LX-B-a", "LX-B-m"]);
+  assert.deepEqual(members(before, "LX-B-z"), ["LX-B-S", "LX-B-T", "LX-B-C1"]);
+  assert.deepEqual(pools(saved), ["LX-B-MainPool", "LX-B-OtherPool"]);
+  assert.deepEqual(lanes(saved), ["LX-B-a", "LX-B-z", "LX-B-m"]);
+  assert.deepEqual(members(saved, "LX-B-z"), ["LX-B-S", "LX-B-T"]);
+  assert.deepEqual(members(saved, "LX-B-a"), ["LX-B-C2", "LX-B-C3", "LX-B-U", "LX-B-C1"]);
+  assert.match(saved.getElementById("LX-B-C1").textContent, /"actor":"LX-B-z"/);
+  const band = run.geometry.shapes["LX-B-a"];
+  for (const id of ["LX-B-C1", "LX-B-I", "LX-B-O"]) {
+    const node = run.geometry.shapes[id];
+    assert.ok(band.x <= node.x && node.x + node.w <= band.x + band.w, `${id} is laid out in the external band`);
+  }
+  assert.deepEqual(run.first.skipped, []);
+  assert.equal(run.undone, run.before);
+  assert.equal(run.redone, run.saved);
+  const reopened = parser.parseFromString(run.reopenedXml, "application/xml");
+  assert.deepEqual(pools(reopened), pools(saved));
+  assert.deepEqual(lanes(reopened), lanes(saved));
+  assert.deepEqual(members(reopened, "LX-B-a"), members(saved, "LX-B-a"));
+  assert.deepEqual(run.repeated, { changed: 0, skipped: [] });
+  assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
+});
+
+test("normalization shapes the owners in the diagram that is shown only", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const configured = structuredClone(policy);
+  configured.classification.metadata.normalization = {
+    externalLaneName: "LX-External", referenceLaneName: "LX-Reference", referenceParticipantName: "LX-Caption",
+    externalCalls: "all",
+  };
+  // The external lane is missing from this file, so normalization recreates it and owes it a shape.
+  const raw = diagram().replace(/<lane id="LX-a".*?<\/lane>/s, "")
+    .replace(/<participant id="LX-OtherPool"[^>]*\/>/, "")
+    .replace(/<process id="LX-Other".*?<\/process>/s, "")
+    .replace(/<di:BPMNShape id="(?:LX-a|LX-OtherPool|LX-Reference)-DI".*?<\/di:BPMNShape>/g, "");
+  const second = `<di:BPMNDiagram id="LX-SecondDiagram" xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"
+    ><di:BPMNPlane id="LX-SecondPlane" bpmnElement="LX-Z"
+    ><di:BPMNShape id="LX-MainPool-Second-DI" bpmnElement="LX-MainPool" isHorizontal="true"
+    ><dc:Bounds x="10" y="10" width="800" height="400"/></di:BPMNShape></di:BPMNPlane></di:BPMNDiagram>`;
+  const source = raw.replace("</definitions>", second + "</definitions>");
+  const name = "LX-InactivePlane";
+  // Dropping the restored lane makes the layout restore it as well, not only the import.
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: source }, policy: configured, removeLane: { [name]: "LX_External" } });
+  const planeRefs = xml => {
+    const doc = new DOMParser().parseFromString(xml, "application/xml");
+    const refs = { "LX-Plane": [], "LX-SecondPlane": [] };
+    for (const shape of doc.getElementsByTagNameNS("http://www.omg.org/spec/BPMN/20100524/DI", "BPMNShape")) {
+      refs[shape.parentElement.id]?.push(shape.getAttribute("bpmnElement"));
+    }
+    return refs;
+  };
+  const unique = refs => new Set(refs).size === refs.length;
+  const before = planeRefs(run.before);
+  const saved = planeRefs(run.saved);
+  assert.deepEqual(before["LX-SecondPlane"], ["LX-MainPool"], "import keeps the restored owners out of the diagram that is not shown");
+  assert.ok(!before["LX-Plane"].includes("LX_External"), "the lane the import restored is gone before the layout runs");
+  assert.deepEqual(saved["LX-SecondPlane"], ["LX-MainPool"], "the layout keeps the restored owners out of the diagram that is not shown");
+  assert.equal(saved["LX-Plane"].filter(ref => ref === "LX_External").length, 1, "the layout restores the lane once in the diagram it shows");
+  assert.ok(unique(saved["LX-Plane"]), `every owner has one shape, got ${JSON.stringify(saved["LX-Plane"])}`);
+  assert.deepEqual(run.first.skipped, []);
+  assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
+});

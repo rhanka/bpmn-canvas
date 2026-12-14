@@ -232,6 +232,28 @@ test("configured reference rows and reserved relation clearances use caller geom
   }
 });
 
+test("a reserved link routed below an application docks beside its badge", async () => {
+  const configured = structuredClone(policy);
+  Object.assign(configured.presentation.layout.reservedBands, { routeBelowApplication: true, hostApproachOffset: 8 });
+  Object.assign(configured.presentation.layout.appBadge, { margin: 0, overlap: 8, height: 66 });
+  const admitted = readBusinessPolicy(JSON.stringify(configured));
+  const source = xml().replace("[LX-A] three", "[LX-A] APPLICATION LABEL WIDE ENOUGH TO FILL ITS BADGE");
+  const [{ proc }] = parseProcesses(source, admitted);
+  const { connections, edges, nodes, apps } = await layoutProcess(proc, {}, admitted);
+  const host = nodes["LX-T"];
+  const badge = apps["LX-T"];
+  assert.ok(badge, "the activity carries an application badge");
+  assert.equal(badge.x, host.x, "the application label fills its badge");
+  const path = edges[connections.findIndex(c => c.id === "LX-R1")];
+  const [x0, y0] = path.at(-2);
+  const [x1, y1] = path.at(-1);
+  assert.equal(y0, badge.y + badge.h + 8, "the route comes below the badge");
+  assert.equal(x1, x0, "the docking segment is vertical");
+  assert.ok(x1 <= badge.x || x1 >= badge.x + badge.w,
+    `docking segment at ${x1} crosses the badge [${badge.x}, ${badge.x + badge.w}]`);
+  assert.equal(y1, host.y + host.h, "the link docks on the activity bottom edge");
+});
+
 test("configured data links follow the source diagram edge order", () => {
   const configured = structuredClone(policy);
   configured.presentation.layout.reservedBands.dataOrder = "diagram";
@@ -242,6 +264,22 @@ test("configured data links follow the source diagram edge order", () => {
   const ids = () => parseProcesses(source, configured)[0].proc.connections.filter(c => c.kind === "data").map(c => c.id);
   assert.deepEqual(ids(), ["LX-X4", "LX-AI", "LX-AO", "LX-X5"]);
   assert.deepEqual(ids(), ids());
+});
+
+test("configured data links follow the selected diagram edge order alone", async () => {
+  const { parseProcessesForCollaboration } = await import("../dist/internal/processModel.js");
+  const configured = structuredClone(policy);
+  configured.presentation.layout.reservedBands.dataOrder = "diagram";
+  const plane = (diagram, edges) => `<BPMNDiagram id="${diagram}" xmlns="http://www.omg.org/spec/BPMN/20100524/DI">
+    <BPMNPlane bpmnElement="LX-Z">${edges.map(edge => `<BPMNEdge bpmnElement="${edge}"/>`).join("")}</BPMNPlane></BPMNDiagram>`;
+  const first = ["LX-X4", "LX-AI", "LX-AO", "LX-X5"];
+  const second = ["LX-X5", "LX-AO", "LX-AI", "LX-X4"];
+  const source = xml({ di: plane("LX-DiagramA", first) + plane("LX-DiagramB", second) });
+  const dataIds = selected => parseProcessesForCollaboration(source, configured, "LX-Z", undefined, selected)[0]
+    .proc.connections.filter(c => c.kind === "data").map(c => c.id);
+  assert.deepEqual(dataIds("LX-DiagramA"), first);
+  assert.deepEqual(dataIds("LX-DiagramB"), second);
+  assert.deepEqual(dataIds("LX-DiagramB"), dataIds("LX-DiagramB"));
 });
 
 test("configured normalization creates presentation owners once and preserves existing IDs", async () => {
@@ -336,6 +374,32 @@ test("M3 repairs the existing empty companion pair and supplies DI", async () =>
   assert.equal(companion.participantId, "LX-OtherPool");
   assert.equal(companion.processId, "LX-Other");
   for (const id of [companion.participantId, companion.laneId]) assert.ok(doc.querySelector(`[bpmnElement="${id}"]`));
+});
+
+test("normalization creates the missing owners' DI only in the selected diagram", async () => {
+  const { diagram } = await import("./fixtures/configured-layout/fixture.mjs");
+  const { normalizeProcessDocument } = await import("../dist/internal/process-normalization.js");
+  const configured = normalizationPolicy();
+  const secondDiagram = `<di:BPMNDiagram id="LX-SecondDiagram" xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"
+    ><di:BPMNPlane id="LX-SecondPlane" bpmnElement="LX-Z"
+    ><di:BPMNShape id="LX-MainPool-Second-DI" bpmnElement="LX-MainPool" isHorizontal="true"
+    ><dc:Bounds x="10" y="10" width="800" height="400"/></di:BPMNShape></di:BPMNPlane></di:BPMNDiagram>`;
+  const source = diagram()
+    .replace(/<lane id="LX-a".*?<\/lane>/s, "")
+    .replace(/<participant id="LX-OtherPool"[^>]*\/>/, "")
+    .replace(/<process id="LX-Other".*?<\/process>/s, "")
+    .replace(/<di:BPMNShape id="(?:LX-a|LX-OtherPool|LX-Reference)-DI".*?<\/di:BPMNShape>/g, "")
+    .replace("</definitions>", secondDiagram + "</definitions>");
+  const doc = new DOMParser().parseFromString(source, "application/xml");
+  const posed = plane => [...doc.getElementsByTagNameNS("http://www.omg.org/spec/BPMN/20100524/DI", "BPMNShape")]
+    .filter(shape => shape.parentElement?.id === plane).map(shape => shape.getAttribute("bpmnElement"));
+  const before = { "LX-Plane": posed("LX-Plane"), "LX-SecondPlane": posed("LX-SecondPlane") };
+  assert.deepEqual(before["LX-SecondPlane"], ["LX-MainPool"], "both diagrams show the pool only");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-Diagram"), true);
+  const added = plane => posed(plane).filter(ref => !before[plane].includes(ref));
+  assert.ok(added("LX-Plane").length >= 3, `expected the restored owners, got ${JSON.stringify(posed("LX-Plane"))}`);
+  assert.deepEqual(added("LX-SecondPlane"), [], "the inactive diagram keeps no placeholder shapes");
 });
 
 test("M5 populated subprocess lanes prevent normalization writes", async () => {

@@ -693,15 +693,32 @@ function neutralLink(source: Box, target: Box): Point[] {
   return [dock(source, dx, dy), dock(target, -dx, -dy)];
 }
 
+/** Docking abscissa of a reserved link: outside the application badge when the route passes below it. */
+function attachmentX(host: Box, app: Box | undefined, inset: number): number {
+  const favoured = host.x + Math.min(host.w, inset);
+  if (!app) return favoured;
+  const clearance = 3;
+  const left = app.x - clearance;
+  const right = app.x + app.w + clearance;
+  const exposed = (value: number): boolean => value <= left || value >= right;
+  if (exposed(favoured)) return favoured;
+  // The nearest exposed side, kept on the host's own bottom edge whenever the badge leaves room.
+  const within = (value: number): number => Math.min(Math.max(value, host.x + 1), host.x + host.w - 1);
+  const sides = [within(left), within(right)].filter(exposed);
+  if (sides.length) return sides.reduce((best, value) => Math.abs(value - favoured) < Math.abs(best - favoured) ? value : best);
+  // A badge as wide as its host leaves none: the link docks just beside the badge instead.
+  return Math.abs(left - favoured) <= Math.abs(right - favoured) ? left : right;
+}
+
 function reservedLink(artifact: Box, host: Box, gapX: number, bands: ReservedBandGeometry, reference: boolean, app?: Box): Point[] {
   const x = cx(artifact);
-  const attach = host.x + Math.min(host.w, bands.attachmentInset);
   const a = reference ? artifact.y : artifact.y + artifact.h;
   const h = reference ? host.y + host.h : host.y;
   const from = reference ? a - (bands.referenceDepartureOffset ?? 6) : a + (bands.itemDepartureOffset ?? 6);
   const below = bands.routeBelowApplication && app ? Math.max(h, app.y + app.h) : h;
   const approach = bands.hostApproachOffset ?? 6;
   const to = reference ? below + approach : h - approach;
+  const attach = attachmentX(host, reference && bands.routeBelowApplication ? app : undefined, bands.attachmentInset);
   return [[x, a], [x, from], [gapX, from], [gapX, to], [attach, to], [attach, h]];
 }
 

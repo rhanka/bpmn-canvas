@@ -26,6 +26,7 @@ const ACTIVITY_TAGS = new Set([
   "startEvent", "endEvent", "intermediateThrowEvent", "intermediateCatchEvent",
 ]);
 const ACTIVITY_TYPES = new Set(["task", "subprocess", "call"]);
+const DI = "http://www.omg.org/spec/BPMN/20100524/DI";
 
 type N = LayoutNode & { _pending?: boolean };
 const local = (el: Element): string => el.localName;
@@ -48,11 +49,11 @@ export function parseProcesses(xml: string, policy?: BusinessPolicy): ParsedProc
   return parseProcessesForCollaboration(xml, policy);
 }
 
-export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string, movedArtifacts?: Element[]): ParsedProcess[] {
+export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string, movedArtifacts?: Element[], diagramId?: string): ParsedProcess[] {
   validateLayoutPolicyFields(policy);
   if (typeof DOMParser === "undefined") throw new Error("parseProcesses needs a DOM (DOMParser)");
   const doc = new DOMParser().parseFromString(xml, "application/xml");
-  if (policy?.classification.metadata?.normalization) normalizeProcessDocument(doc, policy, collaborationId, movedArtifacts);
+  if (policy?.classification.metadata?.normalization) normalizeProcessDocument(doc, policy, collaborationId, movedArtifacts, diagramId);
   const roots = [...doc.documentElement.children];
   // bpmn-js keeps annotations / associations moved or created on a
   // collaboration diagram in the collaboration (bpmn_edit does the same).
@@ -100,7 +101,7 @@ export function parseProcessesForCollaboration(xml: string, policy?: BusinessPol
     const artifacts = participant?.parentElement ? [...participant.parentElement.children].filter(
       el => local(el) === "textAnnotation" || local(el) === "association",
     ) : [];
-    return { id: idOf(p), proc: parseProcess(p, artifacts, policy, participant, companions.get(p)) };
+    return { id: idOf(p), proc: parseProcess(p, artifacts, policy, participant, companions.get(p), diagramId) };
   });
 }
 
@@ -122,7 +123,7 @@ function processArtifacts(procEl: Element, collab: Element[]): Element[] {
   return collab.filter((a) => keep.has(a.getAttribute("id")));
 }
 
-function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolicy, participant?: Element, companion?: LayoutCompanion): LayoutProcessInput {
+function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolicy, participant?: Element, companion?: LayoutCompanion, diagramId?: string): LayoutProcessInput {
   const metadata = policy?.classification.metadata;
   const all = [procEl, ...procEl.getElementsByTagName("*")];
   for (const art of processArtifacts(procEl, collab)) all.push(art, ...art.getElementsByTagName("*"));
@@ -264,11 +265,15 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
   }
   if (policy?.presentation.layout?.reservedBands?.dataOrder === "diagram") {
     const planeOwner = participant?.parentElement ?? procEl;
-    const planes = [...procEl.ownerDocument.getElementsByTagNameNS(
-      "http://www.omg.org/spec/BPMN/20100524/DI", "BPMNPlane",
-    )].filter(plane => plane.getAttribute("bpmnElement") === idOf(planeOwner));
+    // The open diagram alone orders the band: another plane can show the same edges in another
+    // order and must not leak into the plane that is laid out.
+    const diagrams = [...procEl.ownerDocument.getElementsByTagNameNS(DI, "BPMNDiagram")];
+    const shown = diagramId === undefined ? diagrams[0] : diagrams.find(el => idOf(el) === diagramId);
+    const planes = shown ? [...shown.getElementsByTagNameNS(DI, "BPMNPlane")]
+      : diagrams.length ? [] : [...procEl.ownerDocument.getElementsByTagNameNS(DI, "BPMNPlane")];
+    const owned = planes.filter(plane => plane.getAttribute("bpmnElement") === idOf(planeOwner));
     const order = new Map<string, number>();
-    for (const plane of planes) for (const edge of plane.children) {
+    for (const plane of owned) for (const edge of plane.children) {
       const ref = edge.getAttribute("bpmnElement");
       if (edge.localName === "BPMNEdge" && ref && !order.has(ref)) order.set(ref, order.size);
     }

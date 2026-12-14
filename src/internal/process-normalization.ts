@@ -49,7 +49,7 @@ export function diagramCollaboration(doc: Document, diagramId?: string): string 
 }
 
 /** Prepare flat collaborations before the diagram importer or layout projection reads them. */
-export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy, collaborationId?: string, movedArtifacts?: Element[]): boolean {
+export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy, collaborationId?: string, movedArtifacts?: Element[], diagramId?: string): boolean {
   const metadata = policy?.classification.metadata;
   const config = metadata?.normalization;
   const root = doc.documentElement;
@@ -79,6 +79,12 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
   };
 
   const diagramPlanes = [...doc.getElementsByTagNameNS(DI, "BPMNPlane")];
+  // Placeholder DI belongs to the diagram that is displayed; the other planes keep their own
+  // layout and would otherwise be left with shapes stacked on the pool bounds.
+  const diagrams = [...doc.getElementsByTagNameNS(DI, "BPMNDiagram")];
+  const shown = diagramId === undefined ? diagrams[0] : diagrams.find(diagram => id(diagram) === diagramId);
+  const shownPlanes = shown ? [...shown.getElementsByTagNameNS(DI, "BPMNPlane")]
+    : diagrams.length ? [] : diagramPlanes;
   const owners = new Map<string, number>();
   for (const collaboration of collaborations) for (const participant of children(collaboration, "participant")) {
     const ref = participant.getAttribute("processRef") ?? "";
@@ -103,7 +109,7 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
     const sets = children(process, "laneSet");
     const lanes = sets.flatMap(set => children(set, "lane"));
     if (hasNestedLanes(process) || owners.get(id(process)) !== 1) continue;
-    const planes = diagramPlanes
+    const planes = shownPlanes
       .filter(plane => plane.getAttribute("bpmnElement") === id(collaboration));
     const processIds = new Set([...process.getElementsByTagNameNS(BPMN, "*")].map(id).filter(Boolean));
 
