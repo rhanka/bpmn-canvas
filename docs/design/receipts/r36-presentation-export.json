@@ -28,7 +28,7 @@
       },
       "new": {
         "bytes": 2536415,
-        "sha256": "67e5a6dc673845bf35e1e8ba1fccefadf9db01d6f0d65e43b5f5d497b6bcd30d"
+        "sha256": "6f35d5102fc6bd0a86542333babfb4e8b84e1d93893861a59d5bbc65633da897"
       }
     },
     {
@@ -40,7 +40,7 @@
       },
       "new": {
         "bytes": 1225,
-        "sha256": "fead5ccfacf5de787ddd2c870dfd6c066f97489e05accb6499b22dc0af06101f"
+        "sha256": "9cfd3ee18aa52592226bfd01aa71d1b90ab1de4c43c7d752b21c50774083b407"
       }
     },
     {
@@ -63,8 +63,8 @@
         "sha256": "c6b98d195e882f7f1d337f9834f86cc1a66f179fbe336907492ffbf8b8f12aa7"
       },
       "new": {
-        "bytes": 37229,
-        "sha256": "f36f5cf08d429d3f7cba38a3bda8f111de934efe7c8690e7c997eb97ef56c3db"
+        "bytes": 37452,
+        "sha256": "2d865a81d76b2247cd7e226776ca2b3b48f067361f38417ecafd217ba148780c"
       }
     },
     {

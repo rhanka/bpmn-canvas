@@ -547,5 +547,7 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
   const boxes = [...lanes.map((l) => l.box), ...seq.map((n) => n.box)];
   const x = boxes.length ? Math.min(...boxes.map((b) => b.x)) : 0, y = boxes.length ? Math.min(...boxes.map((b) => b.y)) : 0;
   const pool = poolOwner ? boxOf(shapes.get(poolOwner.participant), poolOwner.participant) : { x, y, w: boxes.length ? Math.max(...boxes.map((b) => b.x + b.w)) - x : 0, h: boxes.length ? Math.max(...boxes.map((b) => b.y + b.h)) - y : 0 };
-  return { processId: process.id, index, name: poolOwner?.participant.name || process.name || `Process ${index + 1}`, pool, lanes, nodes, order, flowOrder, applicationsByHost, connections, presentation, ...(companion ? { companion } : {}) };
+  const page: Omit<RefPage, "presentation"> = { processId: process.id, index, name: poolOwner?.participant.name || process.name || `Process ${index + 1}`, pool, lanes, nodes, order, flowOrder, applicationsByHost, connections, ...(companion ? { companion } : {}) };
+  // Exporter input only: kept off the enumerable page shape that callers already observe.
+  return Object.defineProperty(page, "presentation", { value: presentation, enumerable: false }) as RefPage;
 }
