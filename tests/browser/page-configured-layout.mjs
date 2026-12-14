@@ -20,6 +20,17 @@ function capture(modeler, xml) {
   return result;
 }
 
+/** Lane containment of the live model: the lane set each lane belongs to. */
+function containment(modeler) {
+  const parents = {};
+  for (const root of modeler.getDefinitions().rootElements ?? []) {
+    for (const set of root.laneSets ?? []) {
+      for (const lane of set.lanes ?? []) parents[lane.id] = lane.$parent?.id ?? null;
+    }
+  }
+  return parents;
+}
+
 window.configuredLayout = async () => {
   const host = document.getElementById("app");
   host.style.cssText = "width:1000px;height:600px;position:relative";
@@ -37,8 +48,10 @@ window.configuredLayout = async () => {
       }
       const save = async () => (await modeler.saveXML()).xml;
       const before = await save();
+      const containmentBefore = containment(modeler);
       const first = await h.autoLayout();
       const saved = await save();
+      const containmentAfter = containment(modeler);
       const geometry = capture(modeler, saved);
       const repeated = await h.autoLayout();
       h.undo();
@@ -49,7 +62,8 @@ window.configuredLayout = async () => {
       const reopenedXml = await save();
       const reopened = capture(modeler, reopenedXml);
       const afterReopen = await h.autoLayout();
-      result[name] = { first, geometry, before, saved, repeated, undone, redone, reopened, reopenedXml, afterReopen };
+      result[name] = { first, geometry, before, saved, repeated, undone, redone, reopened, reopenedXml, afterReopen,
+        containment: { before: containmentBefore, saved: containmentAfter } };
     } finally {
       h.destroy();
     }

@@ -693,21 +693,23 @@ function neutralLink(source: Box, target: Box): Point[] {
   return [dock(source, dx, dy), dock(target, -dx, -dy)];
 }
 
-/** Docking abscissa of a reserved link: outside the application badge when the route passes below it. */
+/** Docking abscissa of a reserved link: on the host's own bottom edge, clear of the application badge. */
 function attachmentX(host: Box, app: Box | undefined, inset: number): number {
   const favoured = host.x + Math.min(host.w, inset);
   if (!app) return favoured;
+  const end = host.x + host.w;
   const clearance = 3;
   const left = app.x - clearance;
   const right = app.x + app.w + clearance;
-  const exposed = (value: number): boolean => value <= left || value >= right;
-  if (exposed(favoured)) return favoured;
-  // The nearest exposed side, kept on the host's own bottom edge whenever the badge leaves room.
-  const within = (value: number): number => Math.min(Math.max(value, host.x + 1), host.x + host.w - 1);
-  const sides = [within(left), within(right)].filter(exposed);
+  const clear = (value: number): boolean => value <= left || value >= right;
+  if (clear(favoured)) return favoured;
+  // The exposed ends of the bottom edge, clamped into the host so a badge that spans it still docks
+  // on the activity: the clearance shrinks to the strip the badge leaves, and to the corner when
+  // there is none left at all.
+  const beside = (value: number): boolean => value <= app.x || value >= app.x + app.w;
+  const sides = [Math.min(Math.max(left, host.x), end), Math.min(Math.max(right, host.x), end)].filter(beside);
   if (sides.length) return sides.reduce((best, value) => Math.abs(value - favoured) < Math.abs(best - favoured) ? value : best);
-  // A badge as wide as its host leaves none: the link docks just beside the badge instead.
-  return Math.abs(left - favoured) <= Math.abs(right - favoured) ? left : right;
+  return favoured - host.x <= end - favoured ? host.x : end;
 }
 
 function reservedLink(artifact: Box, host: Box, gapX: number, bands: ReservedBandGeometry, reference: boolean, app?: Box): Point[] {

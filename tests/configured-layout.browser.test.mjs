@@ -360,6 +360,58 @@ test("auto-layout applies the switched diagram's normalization deltas in one und
   assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
 });
 
+test("auto-layout moves a lane between flat lane sets in the same undo step", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const configured = structuredClone(policy);
+  configured.classification.metadata.normalization = {
+    externalLaneName: "LX-External", referenceLaneName: "LX-Reference", referenceParticipantName: "LX-Caption",
+    externalCalls: "all",
+  };
+  const parser = new DOMParser();
+  // The collaboration opened at import is already normalized; the second one keeps its external lane
+  // in a lane set of its own, below the ordinary lanes, so normalization has to transfer it.
+  const pending = diagram()
+    .replaceAll("LX-", "LX-B-")
+    // The bands and annotation prefixes belong to the profile: only the element ids take the prefix.
+    .replaceAll('"LX-B-X"', '"LX-X"').replaceAll('"LX-B-R"', '"LX-R"').replaceAll('"LX-B-C"', '"LX-C"')
+    .replaceAll("[LX-B-D]", "[LX-D]").replaceAll("[LX-B-A]", "[LX-A]");
+  const lanes = /<laneSet id="LX-B-Lanes">([\s\S]*?)<\/laneSet>/.exec(pending)[1];
+  const externalLane = /<lane id="LX-B-a"[\s\S]*?<\/lane>/.exec(lanes)[0];
+  const source = pending.replace(`<laneSet id="LX-B-Lanes">${lanes}</laneSet>`,
+    `<laneSet id="LX-B-Lanes">${lanes.replace(externalLane, "")}</laneSet>` +
+    `<laneSet id="LX-B-Lanes2">${externalLane}</laneSet>`);
+  const active = parser.parseFromString(diagram(), "application/xml");
+  const imported = parser.parseFromString(source, "application/xml");
+  active.documentElement.append(...[...imported.documentElement.children].map(child => active.importNode(child, true)));
+  const name = "LX-SwitchLaneSets";
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: active.documentElement.outerHTML },
+      selectDiagramIds: { [name]: "LX-B-Diagram" }, policy: configured });
+  const sets = (doc, id) => [...doc.getElementById(id).children].filter(el => el.localName === "lane").map(el => el.id);
+  const before = parser.parseFromString(run.before, "application/xml");
+  const saved = parser.parseFromString(run.saved, "application/xml");
+  assert.deepEqual(sets(before, "LX-B-Lanes"), ["LX-B-z", "LX-B-m"]);
+  assert.deepEqual(sets(before, "LX-B-Lanes2"), ["LX-B-a"]);
+  assert.equal(run.containment.before["LX-B-a"], "LX-B-Lanes2");
+  assert.deepEqual(sets(saved, "LX-B-Lanes"), ["LX-B-a", "LX-B-z", "LX-B-m"]);
+  assert.deepEqual(sets(saved, "LX-B-Lanes2"), []);
+  assert.equal(run.containment.saved["LX-B-a"], "LX-B-Lanes", "the transferred lane changes parent");
+  const band = run.geometry.shapes["LX-B-a"];
+  for (const id of ["LX-B-C1", "LX-B-I", "LX-B-O"]) {
+    const node = run.geometry.shapes[id];
+    assert.ok(band.x <= node.x && node.x + node.w <= band.x + band.w, `${id} is laid out in the external band`);
+  }
+  assert.deepEqual(run.first.skipped, []);
+  assert.equal(run.undone, run.before, "one undo restores the lane sets byte for byte");
+  assert.equal(run.redone, run.saved);
+  const reopened = parser.parseFromString(run.reopenedXml, "application/xml");
+  assert.deepEqual(sets(reopened, "LX-B-Lanes"), sets(saved, "LX-B-Lanes"));
+  assert.deepEqual(sets(reopened, "LX-B-Lanes2"), sets(saved, "LX-B-Lanes2"));
+  assert.deepEqual(run.reopened, run.geometry, "reopening keeps the geometry of the transferred lane");
+  assert.deepEqual(run.repeated, { changed: 0, skipped: [] });
+  assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
+});
+
 test("normalization shapes the owners in the diagram that is shown only", { timeout: 120000 }, async () => {
   const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
   const configured = structuredClone(policy);

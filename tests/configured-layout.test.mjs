@@ -254,6 +254,31 @@ test("a reserved link routed below an application docks beside its badge", async
   assert.equal(y1, host.y + host.h, "the link docks on the activity bottom edge");
 });
 
+test("a reserved link stays on the activity bottom edge when its badge spans the host", async () => {
+  for (const margin of [0, 2]) {
+    const configured = structuredClone(policy);
+    Object.assign(configured.presentation.layout.reservedBands, { routeBelowApplication: true, hostApproachOffset: 8 });
+    Object.assign(configured.presentation.layout.appBadge, { margin, overlap: 8, height: 66 });
+    const admitted = readBusinessPolicy(JSON.stringify(configured));
+    const source = xml().replace("[LX-A] three", "[LX-A] APPLICATION LABEL WIDE ENOUGH TO FILL ITS BADGE");
+    const [{ proc }] = parseProcesses(source, admitted);
+    const { connections, edges, nodes, apps } = await layoutProcess(proc, {}, admitted);
+    const host = nodes["LX-T"];
+    const badge = apps["LX-T"];
+    assert.ok(badge.x >= host.x && badge.x + badge.w <= host.x + host.w,
+      `the badge stays inside its host for margin ${margin}`);
+    const path = edges[connections.findIndex(c => c.id === "LX-R1")];
+    const [x0] = path.at(-2);
+    const [x1, y1] = path.at(-1);
+    assert.equal(y1, host.y + host.h, `the link docks on the bottom edge for margin ${margin}`);
+    assert.ok(host.x <= x1 && x1 <= host.x + host.w,
+      `the endpoint at ${x1} lies within the activity [${host.x}, ${host.x + host.w}] for margin ${margin}`);
+    assert.equal(x1, x0, `the docking segment is vertical for margin ${margin}`);
+    assert.ok(x1 <= badge.x || x1 >= badge.x + badge.w,
+      `the docking segment at ${x1} crosses the badge [${badge.x}, ${badge.x + badge.w}] for margin ${margin}`);
+  }
+});
+
 test("configured data links follow the source diagram edge order", () => {
   const configured = structuredClone(policy);
   configured.presentation.layout.reservedBands.dataOrder = "diagram";
