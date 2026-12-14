@@ -69,7 +69,31 @@ export function annotationRole(text: string | undefined, policy?: BusinessPolicy
   return matches[0];
 }
 
-export type ApplicationTokens = Pick<AnnotatedTokens, "appLabelCase" | "appLabelWeight">;
+export type ApplicationTokens = Pick<AnnotatedTokens, "appLabelCase" | "appLabelWeight">
+  & Partial<Pick<AnnotatedTokens, "dataLinkArrow" | "dataLinkDash" | "docLinkArrow" | "docLinkDash">>;
+
+export interface RelationPaint {
+  readonly arrow: "none" | "open" | "triangle-open" | "filled";
+  readonly dash: string;
+}
+
+export interface RelationPaints {
+  readonly data: RelationPaint;
+  readonly document: RelationPaint;
+  readonly neutral: RelationPaint;
+}
+
+/**
+ * Presentation of the relation classes a profile configures, resolved once: the canvas renderers and both
+ * formatted exporters read the same values, so no format invents its own arrow or dash.
+ */
+export function relationPaints(tokens?: ApplicationTokens): RelationPaints {
+  return {
+    data: { arrow: tokens?.dataLinkArrow === false ? "none" : "open", dash: tokens?.dataLinkDash ?? "5 5" },
+    document: { arrow: tokens?.docLinkArrow ?? "triangle-open", dash: tokens?.docLinkDash ?? "5 5" },
+    neutral: { arrow: "none", dash: "1 2" },
+  };
+}
 
 export function applicationPresentation(tokens?: ApplicationTokens) {
   const weight = tokens?.appLabelWeight ?? 700;

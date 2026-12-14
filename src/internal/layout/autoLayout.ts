@@ -287,7 +287,7 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
 
   constructor(commandStack: El, elementRegistry: El, bpmnjs: El, eventBus: El, config?: { businessPolicy?: BusinessPolicy; lookTokens?: ApplicationTokens }) {
     this.businessPolicy = config?.businessPolicy;
-    this.applicationTokens = config?.businessPolicy?.classification?.metadata ? config.lookTokens : undefined;
+    this.applicationTokens = config?.lookTokens;
     commandStack.registerHandler(COMMAND, AutoLayoutHandler);
     this.commandStack = commandStack;
     this.registry = elementRegistry;

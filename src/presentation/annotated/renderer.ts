@@ -1,5 +1,5 @@
 import { ProfileContractError } from "../../profile/canonical.js";
-import { applicationHost, applicationPresentation, displayCase, metadataEntry, metadataValue, roleLabel, type BusinessPolicy } from "../../internal/business-policy.js";
+import { applicationHost, applicationPresentation, displayCase, metadataEntry, metadataValue, relationPaints, roleLabel, type BusinessPolicy } from "../../internal/business-policy.js";
 import { measureApplication } from "../../internal/textMetrics.js";
 import { attachedAnnotations, badgeBoxes, layoutPolicy } from "../../internal/legacy-policy.js";
 // `annotated` renderer for bpmn-js. Display only: the BPMN XML is never written by it.
@@ -192,19 +192,25 @@ export class AnnotatedRenderer extends BaseRenderer {
       });
       svgClasses(path).add("annotated-flow");
     } else {
-      // Associations. Data associations carry a direction, so they keep their arrow.
+      // Associations. A plain data association is not a configured class: it keeps its reference paint.
       const configured = this.businessPolicy?.classification.metadata;
       const toDoc = configured ? kind === "document" : this.endsOnDoc(el);
       const colour = getStrokeColor(el as never, toDoc ? t.docLink : t.link);
-      const separateData = kind === "data-link" && (configured || t.dataLinkDash !== undefined);
-      const arrow = kind === "data-link" && t.dataLinkArrow ? (separateData ? "open" : "filled")
-        : toDoc && el.businessObject?.associationDirection === "One" ? t.docLinkArrow ?? (configured ? "triangle-open" : "none") : "none";
+      const paints = relationPaints(t);
+      const classified = configured && el.businessObject?.$type === "bpmn:Association"
+        ? kind === "data-link" ? paints.data : kind === "document" ? paints.document : kind === "neutral" ? paints.neutral : undefined
+        : undefined;
+      const separateData = kind === "data-link" && (classified !== undefined || t.dataLinkDash !== undefined);
+      const arrow = classified ? classified.arrow
+        : kind === "data-link" && t.dataLinkArrow ? (separateData ? "open" : "filled")
+        : toDoc && el.businessObject?.associationDirection === "One" ? t.docLinkArrow ?? "none" : "none";
       svgAttr(path, {
         d: waypointsPath(el.waypoints),
         fill: "none",
         stroke: colour,
         "stroke-width": t.strokeWidth,
-        "stroke-dasharray": kind === "neutral" ? "1 2" : toDoc ? t.docLinkDash : separateData ? t.dataLinkDash ?? "5 5" : "5 5",
+        "stroke-dasharray": classified ? classified.dash
+          : kind === "neutral" ? "1 2" : toDoc ? t.docLinkDash : separateData ? t.dataLinkDash ?? "5 5" : "5 5",
         ...(arrow !== "none" ? { "marker-end": `url(#${this.arrowMarker(colour, arrow)})` } : {}),
       });
       svgClasses(path).add("annotated-link");
@@ -478,7 +484,8 @@ export class AnnotatedRenderer extends BaseRenderer {
     if (apps.length === 0) return;
     const t = this.tokens;
     const policy = this.businessPolicy!;
-    if (policy.classification.metadata || t.appLabelCase !== undefined || t.appLabelWeight !== undefined) {
+    // Stored DI of a single application is the reference geometry: only grouping or new typography re-fits it.
+    if (new Set(apps).size > 1 || t.appLabelCase !== undefined || t.appLabelWeight !== undefined) {
       const hostOwner = element.businessObject?.$parent;
       const ordered = [...new Set(apps)].sort((a, b) => {
         const left = a.businessObject, right = b.businessObject;

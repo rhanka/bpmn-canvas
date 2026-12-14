@@ -1,4 +1,4 @@
-import { applicationPresentation, annotationRole, roleLabel, applicationHost, classifyAssociation, metadataEntry, metadataValue, type BusinessPolicy, type ProcessMetadataPolicy } from "../internal/business-policy.js";
+import { applicationPresentation, annotationRole, roleLabel, applicationHost, classifyAssociation, metadataEntry, metadataValue, relationPaints, type BusinessPolicy, type ProcessMetadataPolicy, type RelationPaints } from "../internal/business-policy.js";
 import { measureApplication } from "../internal/textMetrics.js";
 import { resolveApplicationTokens, type ApplicationPresentationOptions } from "../internal/legacy-policy.js";
 import { factElement, factsOf } from "./facts.js";
@@ -26,12 +26,19 @@ export interface RefConnection {
 type RefLane = { readonly id: string; readonly name: string; readonly box: RefBox };
 type ReferenceCompanion = { participant: E; lane: E; laneSet: E };
 type PoolOwner = { collaboration: E; participant: E; companion?: ReferenceCompanion };
+/** Resolved presentation both formatted exporters serialize: never re-derived per format. */
+export interface RefPresentation {
+  /** Present only when the look configures application casing or weight. */
+  readonly appTypography?: { readonly bold: boolean };
+  readonly paints: RelationPaints;
+}
 export interface RefPage {
   readonly processId: string; readonly index: number; readonly name: string; readonly pool: RefBox;
   readonly lanes: readonly RefLane[];
   readonly companion?: { readonly name: string; readonly pool: RefBox; readonly lane: RefLane };
   readonly nodes: ReadonlyMap<string, RefNode>; readonly order: readonly string[]; readonly flowOrder: readonly string[];
   readonly applicationsByHost: ReadonlyMap<string, { readonly box: RefBox; readonly text: string }>; readonly connections: readonly RefConnection[];
+  readonly presentation: RefPresentation;
 }
 const FLOW_TAG: Readonly<Record<string, string>> = {
   StartEvent: "start", EndEvent: "end", Task: "task", SubProcess: "subprocess", CallActivity: "call",
@@ -264,7 +271,8 @@ export function readReferencePages(definitions: BpmnDefinitions, policy?: Busine
   const consumed = new ProjectionConsumption(policy);
   consumed.consume(definitions, "rootElements");
   const processes = roots.filter((e) => e.$type === "bpmn:Process");
-  const metadata = drawio ? policy?.classification?.metadata : undefined;
+  // Classification is a reading of the model, not of the output format: only companion admission is draw.io's.
+  const metadata = policy?.classification?.metadata;
   const participants = new Map<E, PoolOwner>();
   const companions = new Set<E>();
   for (const c of roots.filter((e) => e.$type === "bpmn:Collaboration")) {
@@ -272,7 +280,7 @@ export function readReferencePages(definitions: BpmnDefinitions, policy?: Busine
     let part = parts[0];
     let companion: PoolOwner["companion"];
     if (parts.length > 1) {
-      const pair = metadata && referencePair(c, roots, metadata);
+      const pair = drawio && metadata ? referencePair(c, roots, metadata) : undefined;
       if (!pair?.companion || !metadata) throw new IoError("multiple-participants", "One pool per page", parts.map((p) => p.id));
       part = pair.participant;
       companion = pair.companion;
@@ -302,13 +310,17 @@ export function readReferencePages(definitions: BpmnDefinitions, policy?: Busine
     ...applicationPresentation(tokens),
     fit: tokens?.appLabelCase !== undefined || tokens?.appLabelWeight !== undefined,
   };
+  const presentation: RefPresentation = {
+    ...(typography.fit ? { appTypography: { bold: typography.bold } } : {}),
+    paints: relationPaints(tokens),
+  };
   const pages = processes.filter(process => !companions.has(process)).map((process, index) =>
-    readPage(definitions, process, index, participants.get(process), byId, consumed, policy, !!metadata, typography));
+    readPage(definitions, process, index, participants.get(process), byId, consumed, policy, presentation, typography));
   consumed.assertComplete(definitions);
   return pages;
 }
-function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwner | undefined, byId: Map<string, E>, consumed: ProjectionConsumption, policy: BusinessPolicy | undefined, configured: boolean, { casing, bold, fit }: ReturnType<typeof applicationPresentation> & { fit: boolean }): RefPage {
-  const metadata = configured ? policy!.classification.metadata : undefined;
+function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwner | undefined, byId: Map<string, E>, consumed: ProjectionConsumption, policy: BusinessPolicy | undefined, presentation: RefPresentation, { casing, bold, fit }: ReturnType<typeof applicationPresentation> & { fit: boolean }): RefPage {
+  const metadata = policy?.classification?.metadata;
   if (metadata) consumed.metadata(process, metadata.kindPath);
   consumed.consume(process, "flowElements", "artifacts", "laneSets");
   consumed.io(process);
@@ -441,7 +453,9 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
       if (!semantic.includes(s) || !semantic.includes(t) || !list(s, "outgoing").includes(a) || !list(t, "incoming").includes(a)) fail("invalid-semantics", a, "Flow endpoints and incoming/outgoing must agree");
     }
     const stored = edges.get(a) ?? [];
-    if (metadata && stored.some(edge =>
+    // Strengthened DI checks cover the classes this profile admits; historical diagrams keep main's leniency.
+    const configuredStyle = !!metadata && k === "Association";
+    if (configuredStyle && stored.some(edge =>
       (edge.sourceElement && edge.sourceElement.bpmnElement !== s) ||
       (edge.targetElement && edge.targetElement.bpmnElement !== t))) {
       fail("invalid-semantics", a, "Stored edge endpoints disagree with the relation");
@@ -464,14 +478,13 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
       ck = projected;
     }
     if (ck === "document" && nodes.get(s.id)!.type !== "document" && nodes.get(t.id)!.type !== "document") fail("unsupported-element", a, "Association must attach a document");
-    if (metadata && stored.length > 1) fail("invalid-semantics", a, "Relation has multiple DI edges");
+    if (configuredStyle && stored.length > 1) fail("invalid-semantics", a, "Relation has multiple DI edges");
     const edge = stored.at(-1);
     if (!edge || edge.waypoint?.length < 2 || !edge.waypoint) fail("element-without-di", a, "Relation requires DI with two waypoints");
     const points: RefPoint[] = edge.waypoint.map((p: E) => {
       if (![p.x, p.y].every((n) => typeof n === "number" && Number.isFinite(n))) fail("invalid-geometry", a, "Invalid waypoints");
       return [p.x, p.y] as const;
     });
-    const configuredStyle = !!metadata && k === "Association";
     connections.push({ id: a.id, source: s.id, target: t.id, kind: ck, label: ck === "sequence" ? a.name ?? "" : label ?? factsOf(a, policy)?.label ?? "", points, semanticOrder: rank.get(a)!,
       ...(configuredStyle ? { configuredStyle } : {}) });
   }
@@ -534,5 +547,5 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
   const boxes = [...lanes.map((l) => l.box), ...seq.map((n) => n.box)];
   const x = boxes.length ? Math.min(...boxes.map((b) => b.x)) : 0, y = boxes.length ? Math.min(...boxes.map((b) => b.y)) : 0;
   const pool = poolOwner ? boxOf(shapes.get(poolOwner.participant), poolOwner.participant) : { x, y, w: boxes.length ? Math.max(...boxes.map((b) => b.x + b.w)) - x : 0, h: boxes.length ? Math.max(...boxes.map((b) => b.y + b.h)) - y : 0 };
-  return { processId: process.id, index, name: poolOwner?.participant.name || process.name || `Process ${index + 1}`, pool, lanes, nodes, order, flowOrder, applicationsByHost, connections, ...(companion ? { companion } : {}) };
+  return { processId: process.id, index, name: poolOwner?.participant.name || process.name || `Process ${index + 1}`, pool, lanes, nodes, order, flowOrder, applicationsByHost, connections, presentation, ...(companion ? { companion } : {}) };
 }
