@@ -214,6 +214,17 @@ function businessObjectsById(root: El): Map<string, El> {
   return index;
 }
 
+/** Match a projected lane set to its live counterpart in the owning process (by id, or anonymous ordinal). */
+function matchLaneSet(liveProcess: El | undefined, projectedSet: El | undefined): El | undefined {
+  if (!liveProcess || !projectedSet) return undefined;
+  const liveSets: El[] = liveProcess.get("laneSets") ?? [];
+  if (projectedSet.id) return liveSets.find((candidate: El) => candidate.id === projectedSet.id);
+  const projectedSets: El[] = projectedSet.$parent?.get("laneSets") ?? [];
+  const ordinal = projectedSets.filter((candidate: El) => !candidate.id).indexOf(projectedSet);
+  if (ordinal === -1) return undefined;
+  return liveSets.filter((candidate: El) => !candidate.id)[ordinal];
+}
+
 /**
  * Normalization deltas of the displayed collaboration between the normalized projection and the
  * live model: participant order, lane containment, lane membership, documentation, the semantic
@@ -240,20 +251,22 @@ function normalizationChanges(projected: El, live: El, collaborationId: string, 
    * Lane containment: the normalizer moves a lane into another flat lane set, so the two owning
    * collections change with different sizes and the transferred lane changes `$parent` as well. A
    * lane the live model holds but the projection does not is kept, so nothing is dropped here.
+   * Anonymous lane sets (no id) are matched by owning process and anonymous ordinal.
    */
-  const containment = (sets: El[]): void => {
-    const wanted = new Map<string, El[]>();
+  const containment = (liveProcess: El | undefined, sets: El[]): void => {
+    if (!liveProcess) return;
+    const pairs = sets.map(set => ({ projected: set, live: matchLaneSet(liveProcess, set) }));
+    const wanted = new Map<El, El[]>();
     const known = new Set<string>();
-    for (const set of sets) {
+    for (const { projected: set, live: owner } of pairs) {
       const lanes: El[] = (set.get("lanes") ?? []).map((lane: El) => liveById.get(lane.id)).filter(Boolean);
       for (const lane of lanes) known.add(lane.id);
-      wanted.set(set.id, lanes);
+      if (owner) wanted.set(owner, lanes);
     }
-    for (const set of sets) {
-      const owner = liveById.get(set.id);
+    for (const { live: owner } of pairs) {
       if (!owner) continue;
       const current: El[] = owner.get("lanes") ?? [];
-      const desired = [...(wanted.get(set.id) ?? []), ...current.filter((lane: El) => !known.has(lane.id))];
+      const desired = [...(wanted.get(owner) ?? []), ...current.filter((lane: El) => !known.has(lane.id))];
       if (desired.length === current.length && desired.every((lane, i) => lane === current[i])) continue;
       changes.push({ owner, property: "lanes", value: desired });
     }
@@ -331,7 +344,7 @@ function normalizationChanges(projected: El, live: El, collaborationId: string, 
         documents(liveLane, lane);
       }
     }
-    containment(process.get("laneSets") ?? []);
+    containment(owner, process.get("laneSets") ?? []);
     // The normalizer marks external calls with the role that used to own them.
     for (const element of process.get("flowElements") ?? [])
       if (element.$type === "bpmn:CallActivity") documents(liveById.get(element.id), element);
@@ -356,8 +369,8 @@ function normalizationChanges(projected: El, live: El, collaborationId: string, 
       liveEdgesByAssoc.set(assocId, list);
     }
   }
+  const samePoint = (a: El, b: El): boolean => a?.x === b?.x && a?.y === b?.y;
   const seenByAssoc = new Map<string, number>();
-  const reversalIds = new Set(reversals.map(el => el.id));
   for (const projectedEdge of projectedEdges) {
     const assocId = projectedEdge.bpmnElement?.id;
     if (!assocId) continue;
@@ -369,8 +382,12 @@ function normalizationChanges(projected: El, live: El, collaborationId: string, 
     const [pSrc, pTgt] = [projectedEdge.sourceElement?.id, projectedEdge.targetElement?.id];
     const [lSrc, lTgt] = [liveEdge.sourceElement?.id, liveEdge.targetElement?.id];
     const endsSwapped = (pSrc !== lSrc || pTgt !== lTgt) && pSrc === lTgt && pTgt === lSrc;
-    const waypointsReversed = !lSrc && !lTgt && reversalIds.has(assocId);
-    if (endsSwapped || waypointsReversed) diReversals.push(liveEdge);
+    const pPts: El[] = projectedEdge.waypoint ?? [];
+    const lPts: El[] = liveEdge.waypoint ?? [];
+    const waypointsFlipped = !lSrc && !lTgt && pPts.length >= 2 && pPts.length === lPts.length &&
+      pPts.every((pt, i) => samePoint(pt, lPts[lPts.length - 1 - i])) &&
+      pPts.some((pt, i) => !samePoint(pt, lPts[i]));
+    if (endsSwapped || waypointsFlipped) diReversals.push(liveEdge);
   }
   return { changes, reversals, diReversals };
 }
@@ -381,8 +398,8 @@ function normalizationChanges(projected: El, live: El, collaborationId: string, 
  */
 function changedOwners(changes: LayoutChange[], artifactMoves: ArtifactMove[], semantics: SemanticChange[] = [],
   reversals: El[] = [], owners: OwnerShape[] = [], diReversals: El[] = []): number {
-  return new Set<string>([...changes.map(change => ownerId(change.element)),
-    ...artifactMoves.map(move => move.artifact.id), ...semantics.map(change => change.owner.id),
+  return new Set<unknown>([...changes.map(change => ownerId(change.element)),
+    ...artifactMoves.map(move => move.artifact.id), ...semantics.map(change => change.owner.id ?? change.owner),
     ...reversals.map(el => el.id), ...diReversals.map(di => di.bpmnElement?.id ?? di.id),
     ...owners.map(owner => owner.semantic.id)]).size;
 }
@@ -549,7 +566,7 @@ export class AutoLayoutHandler {
       ...(context.reversals ?? []),
       ...(context.diReversals ?? []).map(di => di.bpmnElement).filter(Boolean),
     ]
-      .map(owner => this.registry.get(owner.id))
+      .map(owner => (owner.id ? this.registry.get(owner.id) : undefined))
       .filter((element: El) => element && element.parent);
   }
 
@@ -640,7 +657,7 @@ function restoreOwners(modeler: El, root: El, owners: OwnerShape[]): void {
   const definitions = modeler.getDefinitions();
   const plane = getDi(root);
   const claim = (element: El): void => {
-    if (!moddle.ids.assigned(element.id)) modeling.claimId(element.id, element);
+    if (element.id && !moddle.ids.assigned(element.id)) modeling.claimId(element.id, element);
   };
 
   for (const { semantic, di: projectedDi, parentId } of owners) {
@@ -667,7 +684,7 @@ function restoreOwners(modeler: El, root: El, owners: OwnerShape[]): void {
     } else {
       const process = parent.businessObject.processRef;
       const projectedSet = semantic.$parent;
-      let set = process.get("laneSets").find((candidate: El) => candidate.id === projectedSet.id);
+      let set = matchLaneSet(process, projectedSet);
       if (!set) {
         set = projectedSet;
         set.$parent = process;
@@ -774,8 +791,9 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
     if (!alive()) throw abortError();
 
     const configured = !!this.businessPolicy?.classification.metadata;
+    const diagramOrder = this.businessPolicy?.presentation.layout?.reservedBands?.dataOrder === "diagram";
     const canvas = this.bpmnjs.get("canvas");
-    const activeRoot = configured ? canvas.getRootElement() : undefined;
+    const activeRoot = configured || diagramOrder ? canvas.getRootElement() : undefined;
     const registry = activeRoot ? {
       get: (id: string) => this.registry.get(id),
       getAll: () => this.registry.getAll().filter((element: El) => canvas.findRoot(element) === activeRoot),
@@ -891,8 +909,8 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
     const effective = changes.filter((c) => c.reverseAssociation || (!!c.waypoints && diReversedIds.has(c.element.id)) || (c.bounds
       ? !sameLayoutBounds(c.element, c.bounds, configured)
       : c.waypoints ? !sameWaypoints(c.element, c.waypoints) : false));
-    const changed = new Set([...effective.map((c) => ownerId(c.element)), ...artifactMoves.map(move => move.artifact.id),
-      ...semantics.map(change => change.owner.id), ...reversals.map((el: El) => el.id),
+    const changed = new Set<unknown>([...effective.map((c) => ownerId(c.element)), ...artifactMoves.map(move => move.artifact.id),
+      ...semantics.map(change => change.owner.id ?? change.owner), ...reversals.map((el: El) => el.id),
       ...diReversals.map((di: El) => di.bpmnElement?.id ?? di.id)]).size;
 
     // Nothing is dropped silently: every shape or connection that was not laid out is listed.

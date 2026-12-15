@@ -307,6 +307,23 @@ test("configured data links follow the selected diagram edge order alone", async
   assert.deepEqual(dataIds("LX-DiagramB"), dataIds("LX-DiagramB"));
 });
 
+test("M3 data links follow the selected diagram edge order when classification.metadata is undefined", async () => {
+  const { parseProcessesForCollaboration } = await import("../dist/internal/processModel.js");
+  const configured = structuredClone(policy);
+  delete configured.classification.metadata;
+  configured.presentation.layout.reservedBands.dataOrder = "diagram";
+  const plane = (diagram, edges) => `<BPMNDiagram id="${diagram}" xmlns="http://www.omg.org/spec/BPMN/20100524/DI">
+    <BPMNPlane bpmnElement="LX-Z">${edges.map(edge => `<BPMNEdge bpmnElement="${edge}"/>`).join("")}</BPMNPlane></BPMNDiagram>`;
+  const first = ["LX-AO", "LX-AI"];
+  const second = ["LX-AI", "LX-AO"];
+  const source = xml({ di: plane("LX-DiagramA", first) + plane("LX-DiagramB", second) });
+  const dataIds = selected => parseProcessesForCollaboration(source, configured, "LX-Z", undefined, selected)[0]
+    .proc.connections.filter(c => c.kind === "data").map(c => c.id);
+  assert.deepEqual(dataIds("LX-DiagramA"), first);
+  assert.deepEqual(dataIds("LX-DiagramB"), second);
+  assert.deepEqual(dataIds("LX-DiagramB"), dataIds("LX-DiagramB"));
+});
+
 test("configured normalization creates presentation owners once and preserves existing IDs", async () => {
   const { normalizeProcessDocument } = await import("../dist/internal/process-normalization.js");
   const configured = structuredClone(policy);
@@ -573,6 +590,45 @@ test("M2 normalization keeps the route of a diagram that is not displayed", asyn
     source: "LX-D1-Second-DI", target: "LX-T-Second-DI",
     waypoints: [["160", "40"], ["90", "80"], ["20", "40"]],
   }, "the second depiction swaps its endpoints and reverses its route");
+  assert.deepEqual(edgeRoute(doc, "LX-R1-DI"), firstAfter,
+    "reconciling the second depiction leaves the first plane intact");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-SecondDiagram"), false,
+    "the second depiction is stable once reconciled");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-Diagram"), false,
+    "the first depiction stays stable after switching back");
+});
+
+test("M1 normalization reconciles active-plane waypoints without explicit DI endpoints across depictions", async () => {
+  const { diagram } = await import("./fixtures/configured-layout/fixture.mjs");
+  const { normalizeProcessDocument } = await import("../dist/internal/process-normalization.js");
+  const configured = normalizationPolicy();
+  const second = `<di:BPMNDiagram id="LX-SecondDiagram" xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"
+    ><di:BPMNPlane id="LX-SecondPlane" bpmnElement="LX-Z"
+    ><di:BPMNShape id="LX-T-Second-DI" bpmnElement="LX-T" isHorizontal="true"
+    ><dc:Bounds x="10" y="10" width="120" height="65"/></di:BPMNShape>
+    <di:BPMNShape id="LX-D1-Second-DI" bpmnElement="LX-D1" isHorizontal="true"
+    ><dc:Bounds x="200" y="10" width="120" height="65"/></di:BPMNShape>
+    <di:BPMNEdge id="LX-R1-Second-DI" bpmnElement="LX-R1"
+    ><d:waypoint x="130" y="40"/><d:waypoint x="165" y="80"/><d:waypoint x="200" y="40"/></di:BPMNEdge>
+    </di:BPMNPlane></di:BPMNDiagram>`;
+  const source = diagram({ external: false })
+    .replace('id="LX-R1" sourceRef="LX-D1" targetRef="LX-T"', 'id="LX-R1" sourceRef="LX-T" targetRef="LX-D1"')
+    .replace("</definitions>", second + "</definitions>");
+  const doc = new DOMParser().parseFromString(source, "application/xml");
+  const hidden = edgeRoute(doc, "LX-R1-Second-DI");
+  assert.deepEqual([hidden.source, hidden.target], [null, null]);
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-Diagram"), true);
+  assert.deepEqual(edgeRoute(doc, "LX-R1-Second-DI"), hidden,
+    "the diagram that is not displayed keeps its own route");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-Diagram"), false);
+  const firstAfter = edgeRoute(doc, "LX-R1-DI");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-SecondDiagram"), true,
+    "normalizing the second depiction reconciles waypoint orientation without explicit DI endpoints");
+  assert.deepEqual(edgeRoute(doc, "LX-R1-Second-DI"), {
+    source: null, target: null,
+    waypoints: [["200", "40"], ["165", "80"], ["130", "40"]],
+  }, "the second depiction reverses its task-to-document route");
   assert.deepEqual(edgeRoute(doc, "LX-R1-DI"), firstAfter,
     "reconciling the second depiction leaves the first plane intact");
   assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-SecondDiagram"), false,

@@ -11,7 +11,7 @@ globalThis.DOMParser = new JSDOM().window.DOMParser;
 
 function semantics(xml) {
   const doc = new DOMParser().parseFromString(xml, "text/xml");
-  for (const diagram of doc.getElementsByTagNameNS("*", "BPMNDiagram")) diagram.remove();
+  for (const diagram of [...doc.getElementsByTagNameNS("*", "BPMNDiagram")]) diagram.remove();
   return new domSerializer().serializeToString(doc);
 }
 
@@ -693,4 +693,191 @@ test("M2 documentation reconciliation preserves imported ID-bearing objects acro
   assert.deepEqual(run.first.skipped, []);
   assert.deepEqual(run.repeated, { changed: 0, skipped: [] });
   assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
+});
+
+test("M1 switching diagrams reconciles active-plane waypoints without explicit DI endpoints", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const secondPlane = `<di:BPMNDiagram id="LX-B-Diagram2" xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"
+    ><di:BPMNPlane id="LX-B-Plane2" bpmnElement="LX-B-Z"
+    ><di:BPMNShape id="LX-B-T-Second-DI" bpmnElement="LX-B-T" isHorizontal="true"
+    ><dc:Bounds x="10" y="10" width="120" height="65"/></di:BPMNShape>
+    <di:BPMNShape id="LX-B-D1-Second-DI" bpmnElement="LX-B-D1" isHorizontal="true"
+    ><dc:Bounds x="200" y="10" width="120" height="65"/></di:BPMNShape>
+    <di:BPMNEdge id="LX-B-R1-Second-DI" bpmnElement="LX-B-R1"
+    ><d:waypoint x="130" y="40"/><d:waypoint x="165" y="80"/><d:waypoint x="200" y="40"/></di:BPMNEdge>
+    </di:BPMNPlane></di:BPMNDiagram>`;
+  const pending = pendingDiagram({ external: false })
+    .replace('id="LX-B-R1" sourceRef="LX-B-D1" targetRef="LX-B-T"', 'id="LX-B-R1" sourceRef="LX-B-T" targetRef="LX-B-D1"')
+    .replace("</definitions>", secondPlane + "</definitions>");
+  const name = "LX-B-SecondPlaneNoEnds";
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: withPending(pending) },
+      selectDiagramIds: { [name]: "LX-B-Diagram" }, secondDiagramIds: { [name]: "LX-B-Diagram2" },
+      policy: normalizedPolicy() });
+  const refs = (xml, id, attrs) => {
+    const element = new DOMParser().parseFromString(xml, "application/xml").getElementById(id);
+    assert.ok(element, id);
+    return attrs.map(attr => element.getAttribute(attr));
+  };
+  const route = (xml, id) => {
+    const element = new DOMParser().parseFromString(xml, "application/xml").getElementById(id);
+    return [...element.getElementsByTagNameNS("http://www.omg.org/spec/DD/20100524/DI", "waypoint")]
+      .map(point => [point.getAttribute("x"), point.getAttribute("y")]);
+  };
+  const endpoints = ["sourceRef", "targetRef"];
+  const diEndpoints = ["sourceElement", "targetElement"];
+  assert.deepEqual(refs(run.before, "LX-B-R1", endpoints), ["LX-B-T", "LX-B-D1"]);
+  assert.deepEqual(refs(run.saved, "LX-B-R1", endpoints), ["LX-B-D1", "LX-B-T"]);
+  assert.deepEqual(refs(run.saved, "LX-B-R1-Second-DI", diEndpoints), [null, null]);
+  assert.deepEqual(route(run.saved, "LX-B-R1-Second-DI"), [["130", "40"], ["165", "80"], ["200", "40"]],
+    "the diagram that is not displayed keeps its own task-to-document route");
+  assert.deepEqual(run.first.skipped, []);
+  assert.equal(run.undone, run.before);
+  assert.equal(run.redone, run.saved);
+  assert.equal(run.reopenedXml, run.saved);
+  const { second } = run;
+  assert.equal(second.first.changed, 1, "DI-only waypoint reconciliation counts in the reported change count");
+  assert.deepEqual(refs(second.saved, "LX-B-R1", endpoints), ["LX-B-D1", "LX-B-T"]);
+  assert.deepEqual(refs(second.saved, "LX-B-R1-Second-DI", diEndpoints), [null, null]);
+  assert.deepEqual(route(second.saved, "LX-B-R1-Second-DI"), [["200", "40"], ["165", "80"], ["130", "40"]],
+    "the second depiction reverses its task-to-document route against endpoint bounds");
+  assert.deepEqual(route(second.saved, "LX-B-R1-DI"), route(run.saved, "LX-B-R1-DI"),
+    "the first plane keeps its route when the second is laid out");
+  assert.equal(second.repeated.changed, 0, "a second layout on B reports no changes");
+  assert.equal(second.undone, second.before, "one undo restores B's original waypoints byte for byte");
+  assert.equal(second.redone, second.saved, "redo reapplies B's waypoint reconciliation byte for byte");
+  assert.deepEqual(second.backToFirst, { changed: 0, skipped: [] }, "switching B -> A leaves A stable");
+  assert.equal(second.reopenedSecondXml, second.saved);
+  assert.equal(second.afterReopenSecond.changed, 0, "B is stable after reopening");
+  assert.equal(second.reopenedFirstXml, second.saved);
+  assert.deepEqual(second.afterReopenFirst, { changed: 0, skipped: [] }, "A is stable after reopening");
+  assert.deepEqual(route(second.importedSecondXml, "LX-B-R1-Second-DI"), [["200", "40"], ["165", "80"], ["130", "40"]],
+    "reopening A's saved XML onto B reconciles B's waypoints at import");
+  assert.deepEqual(route(second.importedSecondXml, "LX-B-R1-DI"), route(run.saved, "LX-B-R1-DI"));
+  assert.equal(second.afterImportSecond.changed, 0, "laying out B after import-reconciliation reports no changes");
+});
+
+test("M2 lane containment reconciles anonymous lane sets across execute, undo, redo and reopen", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const parser = new DOMParser();
+  const anonymizeSets = source => source
+    .replace('<laneSet id="LX-B-Lanes">', "<laneSet>")
+    .replace('<laneSet id="LX-B-Lanes2">', "<laneSet>");
+  const diagrams = {
+    "LX-AnonSets": withPending(anonymizeSets(laneInSecondSet({ di: true }))),
+    "LX-AnonSetsOwner": withPending(anonymizeSets(laneInSecondSet({ di: false }))),
+  };
+  const { result } = await runInBrowser(entry, "LX-AnonSets", page => page.evaluate(() => window.configuredLayout()), {
+    cases: Object.keys(diagrams), diagrams,
+    selectDiagramIds: { "LX-AnonSets": "LX-B-Diagram", "LX-AnonSetsOwner": "LX-B-Diagram" },
+    policy: normalizedPolicy(),
+    watch: { "LX-AnonSets": ["LX-B-a"], "LX-AnonSetsOwner": ["LX-B-a"] },
+  });
+  const anonSets = xml => {
+    const process = parser.parseFromString(xml, "application/xml").getElementById("LX-B-Main");
+    return [...process.children].filter(el => el.localName === "laneSet").map(set => ({
+      id: set.getAttribute("id"),
+      lanes: [...set.children].filter(el => el.localName === "lane").map(el => el.id),
+    }));
+  };
+  for (const [name, run] of Object.entries(result)) {
+    assert.deepEqual(anonSets(run.before), [
+      { id: null, lanes: ["LX-B-z", "LX-B-m"] },
+      { id: null, lanes: ["LX-B-a"] },
+    ], `${name}: starts with two anonymous lane sets`);
+    assert.equal(run.containment.before["LX-B-a"], "LX-B-Main#1", `${name}: initial parent is ordinal 1`);
+    assert.deepEqual(anonSets(run.saved), [
+      { id: null, lanes: ["LX-B-a", "LX-B-z", "LX-B-m"] },
+      { id: null, lanes: [] },
+    ], `${name}: transfers LX-B-a to anonymous set 0`);
+    assert.equal(run.containment.saved["LX-B-a"], "LX-B-Main#0", `${name}: live parent moves to ordinal 0`);
+    assert.deepEqual(run.identity["LX-B-a"], { count: 1, retained: true, claimed: true }, `${name}: retains lane identity`);
+    assert.deepEqual(run.identityUndone["LX-B-a"], { count: 1, retained: true, claimed: true }, `${name}: retains lane identity on undo`);
+    assert.deepEqual(run.identityRedone["LX-B-a"], { count: 1, retained: true, claimed: true }, `${name}: retains lane identity on redo`);
+    assert.equal(run.containment.undone["LX-B-a"], "LX-B-Main#1", `${name}: undo restores parent to ordinal 1`);
+    assert.equal(run.containment.redone["LX-B-a"], "LX-B-Main#0", `${name}: redo reapplies parent to ordinal 0`);
+    assert.equal(run.undone, run.before, `${name}: undo restores XML byte for byte`);
+    assert.equal(run.redone, run.saved, `${name}: redo restores XML byte for byte`);
+    assert.deepEqual(anonSets(run.reopenedXml), anonSets(run.saved), `${name}: reopened XML keeps anonymous set containment`);
+    assert.equal(semantics(run.reopenedXml), semantics(run.saved), `${name}: reopened semantic XML matches saved byte for byte`);
+    assert.deepEqual(run.reopened, run.geometry, `${name}: reopening preserves geometry`);
+    assert.ok(run.first.changed > 0, name);
+    assert.deepEqual(run.first.skipped, [], name);
+    assert.deepEqual(run.repeated, { changed: 0, skipped: [] }, name);
+    assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] }, name);
+  }
+});
+
+test("M3 diagram data ordering resolves the active diagram when classification.metadata is undefined", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const parser = new DOMParser();
+  const configured = structuredClone(policy);
+  delete configured.classification.metadata;
+  configured.presentation.layout.reservedBands.dataOrder = "diagram";
+  const makeShapes = (suffix, includePool) => [
+    ...(includePool ? [["LX-MainPool", 40, 40, 760, 260], ["LX-z", 70, 40, 730, 260]] : []),
+    ["LX-S", 110, 120, 36, 36],
+    ["LX-T", 210, 100, 120, 65],
+    ["LX-V", 430, 100, 120, 65],
+    ["LX-E", 640, 120, 36, 36],
+    ["LX-Obj", 320, 210, 36, 50],
+  ].map(([id, x, y, w, h]) =>
+    `<di:BPMNShape id="${id}-${suffix}-DI" bpmnElement="${id}" isHorizontal="true"><dc:Bounds x="${x}" y="${y}" width="${w}" height="${h}"/></di:BPMNShape>`).join("");
+  const makeEdge = (suffix, id) =>
+    `<di:BPMNEdge id="${id}-${suffix}-DI" bpmnElement="${id}"><d:waypoint x="200" y="150"/><d:waypoint x="300" y="200"/></di:BPMNEdge>`;
+  const makeDiagram = (id, suffix, planeElement, dataEdges) => `<di:BPMNDiagram id="${id}"
+    xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:d="http://www.omg.org/spec/DD/20100524/DI"
+    ><di:BPMNPlane id="${id}-Plane" bpmnElement="${planeElement}">${makeShapes(suffix, planeElement === "LX-Z")
+    }${["LX-F1", "LX-F4", "LX-F5", ...dataEdges].map(e => makeEdge(suffix, e)).join("")
+    }</di:BPMNPlane></di:BPMNDiagram>`;
+  const buildSource = firstPlaneOwner => `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" id="LX-Defs" targetNamespace="urn:lx:test">
+    <collaboration id="LX-Z"><participant id="LX-MainPool" processRef="LX-Main" name="Main band"/></collaboration>
+    <process id="LX-Main" name="Stored process">
+      <laneSet id="LX-Lanes"><lane id="LX-z" name="LX-z"><flowNodeRef>LX-S</flowNodeRef><flowNodeRef>LX-T</flowNodeRef><flowNodeRef>LX-V</flowNodeRef><flowNodeRef>LX-E</flowNodeRef></lane></laneSet>
+      <startEvent id="LX-S"/>
+      <task id="LX-T" name="Step #1"><dataOutputAssociation id="LX-DA1"><targetRef>LX-Obj</targetRef></dataOutputAssociation></task>
+      <task id="LX-V" name="Step #2"><property id="LX-V-Prop"/><dataInputAssociation id="LX-DA2"><sourceRef>LX-Obj</sourceRef><targetRef>LX-V-Prop</targetRef></dataInputAssociation></task>
+      <endEvent id="LX-E"/>
+      <dataObjectReference id="LX-Obj"/>
+      <sequenceFlow id="LX-F1" sourceRef="LX-S" targetRef="LX-T"/>
+      <sequenceFlow id="LX-F4" sourceRef="LX-T" targetRef="LX-V"/>
+      <sequenceFlow id="LX-F5" sourceRef="LX-V" targetRef="LX-E"/>
+    </process>
+    ${makeDiagram("LX-DiagramA", "A", firstPlaneOwner, ["LX-DA2", "LX-DA1"])}
+    ${makeDiagram("LX-DiagramB", "B", "LX-Z", ["LX-DA1", "LX-DA2"])}
+  </definitions>`;
+  const diagrams = { "LX-OrderTwoCollabs": buildSource("LX-Z") };
+  const { result } = await runInBrowser(entry, "LX-DataOrderNoMeta", page => page.evaluate(() => window.configuredLayout()), {
+    cases: ["LX-OrderTwoCollabs"],
+    diagrams,
+    diagramIds: { "LX-OrderTwoCollabs": "LX-DiagramB" },
+    policy: configured,
+  });
+  const midX = box => box.x + box.w / 2;
+  const edgeOrder = (xml, diagramId) => {
+    const diagramEl = parser.parseFromString(xml, "application/xml").getElementById(diagramId);
+    return [...diagramEl.getElementsByTagNameNS("http://www.omg.org/spec/BPMN/20100524/DI", "BPMNEdge")]
+      .map(e => e.getAttribute("bpmnElement"))
+      .filter(id => id === "LX-DA1" || id === "LX-DA2");
+  };
+  for (const [name, run] of Object.entries(result)) {
+    assert.deepEqual(edgeOrder(run.before, "LX-DiagramA"), ["LX-DA2", "LX-DA1"], `${name}: Diagram A has opposite order`);
+    assert.deepEqual(edgeOrder(run.before, "LX-DiagramB"), ["LX-DA1", "LX-DA2"], `${name}: Diagram B has active order`);
+    const [{ proc: parsedDefault }] = parseProcesses(run.before, configured);
+    assert.deepEqual(parsedDefault.connections.filter(c => c.kind === "data").map(c => c.id), ["LX-DA2", "LX-DA1"],
+      `${name}: omitting diagram selection would read Diagram A instead of Diagram B`);
+    const distToT = Math.abs(midX(run.geometry.shapes["LX-Obj"]) - midX(run.geometry.shapes["LX-T"]));
+    const distToV = Math.abs(midX(run.geometry.shapes["LX-Obj"]) - midX(run.geometry.shapes["LX-V"]));
+    assert.ok(distToT < distToV,
+      `${name}: Diagram B orders LX-DA1 first, placing LX-Obj near LX-T (distT=${distToT}, distV=${distToV})`);
+    assert.ok(run.first.changed > 0, name);
+    assert.deepEqual(run.first.skipped, [], name);
+    assert.equal(run.undone, run.before, name);
+    assert.equal(run.redone, run.saved, name);
+    assert.deepEqual(run.reopened, run.geometry, name);
+    assert.deepEqual(run.repeated, { changed: 0, skipped: [] }, name);
+    assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] }, name);
+  }
 });

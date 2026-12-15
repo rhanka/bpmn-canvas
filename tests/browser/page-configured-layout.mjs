@@ -24,8 +24,17 @@ function capture(modeler, xml) {
 function containment(modeler) {
   const parents = {};
   for (const root of modeler.getDefinitions().rootElements ?? []) {
-    for (const set of root.laneSets ?? []) {
-      for (const lane of set.lanes ?? []) parents[lane.id] = lane.$parent?.id ?? null;
+    const sets = root.laneSets ?? [];
+    for (const set of sets) {
+      for (const lane of set.lanes ?? []) {
+        const owner = lane.$parent;
+        if (!owner) parents[lane.id] = null;
+        else if (owner.id) parents[lane.id] = owner.id;
+        else {
+          const ownerSets = owner.$parent?.laneSets ?? sets;
+          parents[lane.id] = `${owner.$parent?.id ?? root.id}#${ownerSets.indexOf(owner)}`;
+        }
+      }
     }
   }
   return parents;

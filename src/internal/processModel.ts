@@ -62,7 +62,15 @@ export function parseProcessesForCollaboration(xml: string, policy?: BusinessPol
     .flatMap((c) => [...c.children].filter((a) => local(a) === "textAnnotation" || local(a) === "association"));
   const processes = roots.filter((c) => local(c) === "process");
   const metadata = policy?.classification.metadata;
-  if (!metadata) return processes.map(p => ({ id: idOf(p), proc: parseProcess(p, collab, policy) }));
+  if (!metadata) {
+    const diagramOrder = policy?.presentation.layout?.reservedBands?.dataOrder === "diagram";
+    const ownersOf = (p: Element): Element[] | undefined => !diagramOrder ? undefined : [
+      ...(collaborationId === undefined ? [p] : []),
+      ...collaborations.filter(c => (collaborationId === undefined || idOf(c) === collaborationId) &&
+        kids(c, "participant").some(pool => pool.getAttribute("processRef") === idOf(p))),
+    ];
+    return processes.map(p => ({ id: idOf(p), proc: parseProcess(p, collab, policy, undefined, undefined, diagramId, ownersOf(p)) }));
+  }
 
   const byId = new Map(processes.map(p => [idOf(p), p]));
   const participants = new Map<Element, Element>();
@@ -123,7 +131,7 @@ function processArtifacts(procEl: Element, collab: Element[]): Element[] {
   return collab.filter((a) => keep.has(a.getAttribute("id")));
 }
 
-function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolicy, participant?: Element, companion?: LayoutCompanion, diagramId?: string): LayoutProcessInput {
+function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolicy, participant?: Element, companion?: LayoutCompanion, diagramId?: string, planeOwners?: Element[]): LayoutProcessInput {
   const metadata = policy?.classification.metadata;
   const all = [procEl, ...procEl.getElementsByTagName("*")];
   for (const art of processArtifacts(procEl, collab)) all.push(art, ...art.getElementsByTagName("*"));
@@ -264,14 +272,14 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
     }
   }
   if (policy?.presentation.layout?.reservedBands?.dataOrder === "diagram") {
-    const planeOwner = participant?.parentElement ?? procEl;
+    const ownerIds = new Set((planeOwners ?? [participant?.parentElement ?? procEl]).map(idOf).filter(Boolean));
     // The open diagram alone orders the band: another plane can show the same edges in another
     // order and must not leak into the plane that is laid out.
     const diagrams = [...procEl.ownerDocument.getElementsByTagNameNS(DI, "BPMNDiagram")];
     const shown = diagramId === undefined ? diagrams[0] : diagrams.find(el => idOf(el) === diagramId);
     const planes = shown ? [...shown.getElementsByTagNameNS(DI, "BPMNPlane")]
       : diagrams.length ? [] : [...procEl.ownerDocument.getElementsByTagNameNS(DI, "BPMNPlane")];
-    const owned = planes.filter(plane => plane.getAttribute("bpmnElement") === idOf(planeOwner));
+    const owned = planes.filter(plane => ownerIds.has(plane.getAttribute("bpmnElement") ?? ""));
     const order = new Map<string, number>();
     for (const plane of owned) for (const edge of plane.children) {
       const ref = edge.getAttribute("bpmnElement");

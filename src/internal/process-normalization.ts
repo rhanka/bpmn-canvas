@@ -244,8 +244,9 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
     const activities = new Set([...process.getElementsByTagNameNS(BPMN, "*")]
       .filter(element => ["task", "callActivity", "subProcess", "transaction", "adHocSubProcess"].includes(element.localName) ||
         element.localName.endsWith("Task")).map(id));
-    // Index the displayed plane's DI elements once so edge endpoints can be reconciled against the
-    // canonical semantic direction even when the semantic link was normalized in another depiction.
+    // Index the displayed plane's DI elements and shape bounds once so edge endpoints and
+    // endpoint-free waypoints can be reconciled against the canonical semantic direction even when
+    // the semantic link was normalized in another depiction.
     const shownDiRefs = new Map(shownPlanes.map(plane => [plane, new Map(
       [...plane.getElementsByTagNameNS(DI, "*")].flatMap(el => {
         const elId = id(el);
@@ -253,6 +254,27 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
         return elId && ref ? [[elId, ref] as const] : [];
       }),
     )]));
+    type Rect = { x: number; y: number; w: number; h: number };
+    const pointDistanceToBox = (px: number, py: number, box: Rect): number => {
+      const dx = Math.max(box.x - px, 0, px - (box.x + box.w));
+      const dy = Math.max(box.y - py, 0, py - (box.y + box.h));
+      return Math.hypot(dx, dy);
+    };
+    const shownShapeBounds = new Map(shownPlanes.map(plane => {
+      const boundsByRef = new Map<string, Rect>();
+      for (const shape of [...plane.getElementsByTagNameNS(DI, "BPMNShape")]) {
+        const ref = shape.getAttribute("bpmnElement");
+        if (!ref || boundsByRef.has(ref)) continue;
+        const bounds = shape.getElementsByTagNameNS(DC, "Bounds")[0];
+        if (!bounds) continue;
+        const x = Number(bounds.getAttribute("x"));
+        const y = Number(bounds.getAttribute("y"));
+        const w = Number(bounds.getAttribute("width"));
+        const h = Number(bounds.getAttribute("height"));
+        if ([x, y, w, h].every(Number.isFinite)) boundsByRef.set(ref, { x, y, w, h });
+      }
+      return [plane, boundsByRef] as const;
+    }));
     for (const link of children(process, "association")) {
       if (link.getAttribute("associationDirection") !== "One") continue;
       const source = link.getAttribute("sourceRef") ?? "";
@@ -269,22 +291,45 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
       // route and is reconciled independently when that diagram is opened.
       for (const plane of shownPlanes) {
         const diRefs = shownDiRefs.get(plane)!;
+        const boundsByRef = shownShapeBounds.get(plane)!;
         for (const edge of [...plane.getElementsByTagNameNS(DI, "BPMNEdge")]) {
           if (edge.getAttribute("bpmnElement") !== id(link)) continue;
           const sourceDi = edge.getAttribute("sourceElement");
           const targetDi = edge.getAttribute("targetElement");
           const hasEnds = sourceDi !== null || targetDi !== null;
+          const waypoints = [...edge.getElementsByTagNameNS(DD, "waypoint")];
           const diReversed = hasEnds &&
             (sourceDi === null || diRefs.get(sourceDi) === canonicalTarget) &&
             (targetDi === null || diRefs.get(targetDi) === canonicalSource);
-          if (!diReversed && (hasEnds || !semanticReversed)) continue;
+          let waypointsReversed = false;
+          let waypointsCanonical = false;
+          if (!hasEnds && waypoints.length >= 2) {
+            const srcBox = boundsByRef.get(canonicalSource);
+            const tgtBox = boundsByRef.get(canonicalTarget);
+            if (srcBox && tgtBox) {
+              const first = waypoints[0]!;
+              const last = waypoints.at(-1)!;
+              const p0x = Number(first.getAttribute("x")), p0y = Number(first.getAttribute("y"));
+              const p1x = Number(last.getAttribute("x")), p1y = Number(last.getAttribute("y"));
+              if ([p0x, p0y, p1x, p1y].every(Number.isFinite)) {
+                const d0Src = pointDistanceToBox(p0x, p0y, srcBox);
+                const d0Tgt = pointDistanceToBox(p0x, p0y, tgtBox);
+                const d1Src = pointDistanceToBox(p1x, p1y, srcBox);
+                const d1Tgt = pointDistanceToBox(p1x, p1y, tgtBox);
+                waypointsReversed = d0Tgt <= d0Src && d1Src <= d1Tgt && (d0Tgt < d0Src || d1Src < d1Tgt);
+                waypointsCanonical = d0Src <= d0Tgt && d1Tgt <= d1Src && (d0Src < d0Tgt || d1Tgt < d1Src);
+              }
+            }
+          }
+          const reverseWithoutEnds = !hasEnds && waypoints.length >= 2 &&
+            (waypointsReversed || (semanticReversed && !waypointsCanonical));
+          if (!diReversed && !reverseWithoutEnds) continue;
           if (hasEnds) {
             if (targetDi === null) edge.removeAttribute("sourceElement");
             else edge.setAttribute("sourceElement", targetDi);
             if (sourceDi === null) edge.removeAttribute("targetElement");
             else edge.setAttribute("targetElement", sourceDi);
           }
-          const waypoints = [...edge.getElementsByTagNameNS(DD, "waypoint")];
           const after = waypoints.at(-1)?.nextSibling ?? null;
           for (const waypoint of waypoints.reverse()) edge.insertBefore(waypoint, after);
           changed = true;
