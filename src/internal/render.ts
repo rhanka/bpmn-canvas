@@ -32,7 +32,7 @@ export async function renderDiagrams(xml: string, options: RenderOptions = {}): 
   const viewer = new Viewer({
     container: host,
     additionalModules: [...profile.viewerModules, ...(text.titleFontSize === undefined ? [] : [LaneTitleModule])],
-    bpmnCanvas: profileConfig(newInstanceId(), profile, undefined, undefined, text.titleFontSize),
+    bpmnCanvas: profileConfig(newInstanceId(), profile, undefined, undefined, text),
     ...(text.textRenderer ? { textRenderer: text.textRenderer } : {}),
   });
   try {

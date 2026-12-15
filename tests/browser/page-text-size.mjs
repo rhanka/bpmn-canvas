@@ -93,6 +93,12 @@ window.tso = {
     const { handle } = items.get(id);
     return { svg: (await handle.modeler.saveSVG()).svg, xml: await handle.getXml() };
   },
+  /** Switch the look of a mounted canvas; `tokens` is left out when the caller states none. */
+  async setProfile(id, profile, tokens) {
+    const { handle } = items.get(id);
+    await handle.setProfile(profile, tokens);
+    return handle.state;
+  },
   async destroy(id) {
     const item = items.get(id);
     item.handle.destroy();

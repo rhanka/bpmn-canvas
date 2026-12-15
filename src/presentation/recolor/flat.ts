@@ -67,10 +67,13 @@ export class FlatRenderer extends BaseRenderer {
 
   private readonly businessPolicy: BusinessPolicy | undefined;
   private readonly titleFontSize: number | undefined;
+  /** Size of the text this renderer writes itself (`config.bpmnCanvas.textFontSize`), else its own sizes. */
+  private readonly textFontSize: number | undefined;
   constructor(eventBus: Any, textRenderer: Any, config: BpmnCanvasConfig | undefined) {
     super(eventBus, RENDER_PRIORITY);
     this.businessPolicy = config?.businessPolicy;
     this.titleFontSize = config?.titleFontSize;
+    this.textFontSize = config?.textFontSize;
     this.textRenderer = textRenderer;
     this.tokens = config?.lookTokens ?? (() => { throw new ProfileContractError("profile-resource-missing"); })();
   }
@@ -97,7 +100,8 @@ export class FlatRenderer extends BaseRenderer {
         svgAttr(rect, { x: 0, y: 0, width: w, height: h, rx: 9, fill, stroke, "stroke-width": call ? 3.5 : 1.4 });
         svgAppend(gfx, rect);
         if (kind === "subprocess" || call) this.subprocessMarker(gfx, w, h, stroke, applicationsOf(element).length ? layoutPolicy(this.businessPolicy).appBadge.overlap : 0);
-        this.embeddedLabel(gfx, element, kind, w, h, 12, fill, stroke);
+        // The text of the shape follows an enlarged text (`config.bpmnCanvas.textFontSize`), else the look's own.
+        this.embeddedLabel(gfx, element, kind, w, h, this.textFontSize ?? 12, fill, stroke);
         break;
       }
       case "event": {
@@ -151,7 +155,8 @@ export class FlatRenderer extends BaseRenderer {
           box: { width: Math.max(10, w - 8), height: h },
           align: "left-middle",
           padding: 6,
-          style: { fill: getLabelColor(element, contrastText(fill, this.tokens.text, WHITE), stroke), fontSize: 11 },
+          // The annotation follows an enlarged text, else the look's own.
+          style: { fill: getLabelColor(element, contrastText(fill, this.tokens.text, WHITE), stroke), fontSize: this.textFontSize ?? 11 },
         });
         svgAttr(text, { transform: "translate(6 0)" });
         svgClasses(text).add("djs-label");

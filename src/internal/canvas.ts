@@ -131,7 +131,7 @@ export class CanvasController implements BpmnCanvasHandle {
     this.options = options;
     this.hostReadOnly = options.readOnly === true;
     this.profileId = options.profile ?? "";
-    this.tokens = lookTokensFromOptions(options);
+    this.tokens = options.tokens;
     this.profileOptions = options.profileOptions ?? {};
     this.fitMode = options.fitMode ?? "readable";
     this.baseRevision = options.revision;
@@ -286,8 +286,13 @@ export class CanvasController implements BpmnCanvasHandle {
     return p;
   }
 
+  /** The options in force with the tokens the shown look receives: a profile switch replaces those tokens. */
+  private currentOptions(): BpmnCanvasOptions {
+    return { ...this.options, ...(this.tokens === undefined ? {} : { tokens: this.tokens }) };
+  }
+
   private tokensFor(_profile: ProfileId): Partial<AnnotatedTokens> | undefined {
-    return this.tokens;
+    return lookTokensFromOptions(this.currentOptions());
   }
 
   private async init(): Promise<void> {
@@ -310,13 +315,13 @@ export class CanvasController implements BpmnCanvasHandle {
    * Synchronous: everything it needs is loaded before, so nothing can be superseded or destroyed meanwhile. */
   private createModeler(engine: Engine, profile: LoadedProfile, layout: unknown[]): ViewerLike {
     const limits = this.options.zoomLimits;
-    // The text styles are given to the engine before the import, so the external label bounds it computes at
-    // import and the drawing share them.
-    const text = resolveTextStyles(this.options);
+    // The text styles are resolved from the options in force, with the tokens of the current look, and given to the
+    // engine before the import, so the external label bounds it computes at import and the drawing share them.
+    const text = resolveTextStyles(this.currentOptions());
     const modeler = new engine.Modeler({
       container: this.root,
       additionalModules: [ReadOnlyModule, PaletteSupportModule, ...profile.modelerModules, ...layout, ...(text.titleFontSize === undefined ? [] : [LaneTitleModule])],
-      bpmnCanvas: profileConfig(this.instanceId, profile, this.options.paletteColumns, this.options.ioSetSelections, text.titleFontSize),
+      bpmnCanvas: profileConfig(this.instanceId, profile, this.options.paletteColumns, this.options.ioSetSelections, text),
       ...(text.textRenderer ? { textRenderer: text.textRenderer } : {}),
       ...(limits ? { zoomScroll: { ...(limits.min !== undefined ? { minZoom: limits.min } : {}), ...(limits.max !== undefined ? { maxZoom: limits.max } : {}) } } : {}),
     });
@@ -825,7 +830,9 @@ export class CanvasController implements BpmnCanvasHandle {
   /** What a profile switch needs, read before its commit point. Changes nothing but the old stack's position, which
    * captureHistory puts back. */
   private async prepareSwitch(epoch: number, profile: ProfileId, tokens: Partial<AnnotatedTokens> | undefined, options: ProfileOptions): Promise<PreparedSwitch> {
-    const [engine, next, layout] = await Promise.all([loadEngine(), loadProfile(profile, tokens, options, this.options.businessPolicy), this.layoutModules()]);
+    // The look receives the tokens of the switch, with the text size the options of this canvas state.
+    const lookTokens = lookTokensFromOptions({ ...this.options, ...(tokens === undefined ? {} : { tokens }) });
+    const [engine, next, layout] = await Promise.all([loadEngine(), loadProfile(profile, lookTokens, options, this.options.businessPolicy), this.layoutModules()]);
     this.activeProfile = next;
     this.assertLive(epoch);
     const old = this.modeler;

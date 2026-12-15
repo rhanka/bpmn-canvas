@@ -6,6 +6,7 @@ import { ProfileContractError } from "../profile/canonical.js";
  * the engine is loaded when a canvas or a render is actually created.
  */
 import type { BpmnCanvasConfig, ProfileDefinition } from "./contracts.js";
+import type { ResolvedTextStyles } from "./text-style.js";
 import type { AnnotatedTokens, ProfileId, ProfileOptions } from "../types.js";
 
 export { tokensFromOptions } from "./token-options.js";
@@ -91,8 +92,8 @@ export async function loadProfile(id: ProfileId, tokens?: Partial<AnnotatedToken
   return { id, renderer: selection.renderer, modelerModules: selection.modelerModules.map((id: string) => registry[id]), viewerModules: selection.viewerModules.map((id: string) => registry[id]), paletteFloor: selection.paletteFloor, markerSelectors: selection.markerSelectors, ...(selection.tokens ? { tokens: selection.tokens } : {}), ...(selection.named ? { named: selection.named } : {}), ...(businessPolicy ? { businessPolicy } : {}) };
 }
 
-export function profileConfig(instanceId: string, profile: ProfileDefinition, paletteColumns?: "auto" | 1 | 2, ioSetSelections?: Readonly<Record<string, string>>, titleFontSize?: number): BpmnCanvasConfig {
-  return { instanceId, ...(ioSetSelections ? { ioSetSelections } : {}), ...(profile.tokens ? { lookTokens: profile.tokens } : {}), ...(profile.named ? { namedTokens: profile.named } : {}), ...(profile.businessPolicy ? { businessPolicy: profile.businessPolicy } : {}), ...(profile.renderer ? { renderer: profile.renderer } : {}), ...(paletteColumns ? { paletteColumns } : {}), ...(titleFontSize === undefined ? {} : { titleFontSize }) };
+export function profileConfig(instanceId: string, profile: ProfileDefinition, paletteColumns?: "auto" | 1 | 2, ioSetSelections?: Readonly<Record<string, string>>, text: ResolvedTextStyles = {}): BpmnCanvasConfig {
+  return { instanceId, ...(ioSetSelections ? { ioSetSelections } : {}), ...(profile.tokens ? { lookTokens: profile.tokens } : {}), ...(profile.named ? { namedTokens: profile.named } : {}), ...(profile.businessPolicy ? { businessPolicy: profile.businessPolicy } : {}), ...(profile.renderer ? { renderer: profile.renderer } : {}), ...(paletteColumns ? { paletteColumns } : {}), ...(text.titleFontSize === undefined ? {} : { titleFontSize: text.titleFontSize }), ...(text.textFontSize === undefined ? {} : { textFontSize: text.textFontSize }) };
 }
 
 /** Unique per canvas or render. Prefixes any id a profile or module creates. */

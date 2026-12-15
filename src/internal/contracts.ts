@@ -22,6 +22,8 @@ export interface BpmnCanvasConfig {
   readonly paletteColumns?: 1 | 2 | "auto";
   /** Font size of the lane and pool titles, when the caller enlarged the text. Absent: the renderer's own. */
   readonly titleFontSize?: number;
+  /** Font size of the text a profile writes itself, when the caller enlarged the text. Absent: the renderer's own. */
+  readonly textFontSize?: number;
 }
 
 /**

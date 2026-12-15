@@ -4,11 +4,14 @@
 //     hashes below are the SVGs and the layout of that code. bpmn-js draws marker ids with a random prefix,
 //     so ids are dropped before hashing and nothing else is.
 // (b) defaultStyle 15 / externalStyle 14: the task text is drawn at 15 px, the external labels (event,
-//     gateway, sequence flow, data object) at 14 px, the lane and pool titles at 17 px.
+//     gateway, sequence flow, data object) at 14 px, the lane and pool titles at 17 px. The flat drawing of
+//     the recolour look takes the same default size for the text it writes itself.
 // (c) every drawn external label stays inside the bounds computed at import, which are the bounds of the
 //     external style (a single-line label is 1.2 x fontSize high, rounded up: 17 px at 14 px).
-// (d) tokens.fontSize derives the two styles, and an explicit textRenderer wins field by field.
+// (d) tokens.fontSize derives the two styles, and an explicit textRenderer wins field by field: the external
+//     size stays the one the look-token size derives unless the caller names it.
 // (e) the same checks on the interactive canvas.
+// (f) a profile switch keeps the resolved sizes, and the tokens it is given feed the derivation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -37,6 +40,8 @@ const BASELINE = {
   "r1:plain": "1a72b0e711d2bed8d2645cbb95425093a1df7ad2672ddfc3549c718ebc5f3564",
   "r1:look-annotated": "4802eab8adc39482b3b0ef0f32b7344045af0ea4a526cddd45e6692f5f07987b",
   "r1:look-recolor": "1a72b0e711d2bed8d2645cbb95425093a1df7ad2672ddfc3549c718ebc5f3564",
+  "pool:look-recolor-flat": "9f04a440ee4355194cbb40288e089e1e09a2d45e21e158f95ae88bb1e7b6317e",
+  "r1:look-recolor-flat": "a628005012af51419f3789ae24c5b39455657624d6c9af73fe5f617db31caf06",
   "editor:plain": "7f1a2d70bbfe1cf4da4f3e1d92f5bc15ce706f9b914fa292b6a494262d3e85ad",
   "editor:look-annotated": "24923c4332d48f9280dc7d916fee6eddc1fa8559187511564ad304f5b9efa0b1",
 };
@@ -48,11 +53,16 @@ const FROM_TOKENS = { tokens: { fontSize: 16 } };
 const OVERRIDDEN = { tokens: { fontSize: 16 }, textRenderer: { defaultStyle: { fontSize: 15 } } };
 const FIELD_BY_FIELD = { tokens: { fontSize: 16 }, textRenderer: { externalStyle: { fontSize: 13 } } };
 const ANNOTATED_BIG = { profile: "look-annotated", ...BIG };
-const FLAT_BIG = { profile: "look-recolor", profileOptions: { drawing: "flat" }, ...BIG };
+/** The flat drawing is the recolour look with the drawing selector of the fixture policy. */
+const FLAT = { profile: "look-recolor", profileOptions: { drawing: "drawing-flat" } };
+const FLAT_BIG = { ...FLAT, ...BIG };
+/** A canvas that keeps the text size it was created with across a profile switch. */
+const KEEPS_SIZE = { textRenderer: { defaultStyle: { fontSize: 15 } } };
 
-/** Element ids of the fixture: a task, the four external labels, the two lanes and the pool. */
+/** Element ids of the fixture: a task, the four external labels, the annotation, the two lanes and the pool. */
 const TASK = "Fill";
 const EXTERNAL = ["Start_label", "Gate_label", "F2_label", "Data_label"];
+const ANNOTATION = "App";
 const TITLES = ["Pool", "LaneA", "LaneB"];
 
 globalThis.DOMParser = new JSDOM().window.DOMParser;
@@ -74,9 +84,9 @@ async function measure() {
   const entry = root + "tests/browser/page-text-size.mjs";
   const { result: o, consoleLines } = await runInBrowser(entry, "text-size", async (page) => {
     const run = (fn, arg) => page.evaluate(fn, arg);
-    const out = { render: {}, editor: {}, canvas: {} };
+    const out = { render: {}, editor: {}, canvas: {}, switch: {} };
     for (const [name, xml] of [["pool", POOL], ["r1", R1]]) {
-      for (const [look, options] of [["plain", {}], ["look-annotated", { profile: "look-annotated" }], ["look-recolor", { profile: "look-recolor" }]]) {
+      for (const [look, options] of [["plain", {}], ["look-annotated", { profile: "look-annotated" }], ["look-recolor", { profile: "look-recolor" }], ["look-recolor-flat", FLAT]]) {
         const rendered = await run(([x, op]) => window.tso.render(x, op), [xml, options]);
         out.render[`${name}:${look}`] = rendered;
       }
@@ -87,11 +97,23 @@ async function measure() {
       out.editor[look] = exported;
       await run((id) => window.tso.destroy(id), mounted.id);
     }
-    for (const [key, options] of [["plain", {}], ["big", BIG], ["tokens", FROM_TOKENS], ["overridden", OVERRIDDEN], ["fieldByField", FIELD_BY_FIELD], ["annotated", ANNOTATED_BIG], ["flat", FLAT_BIG]]) {
+    for (const [key, options] of [["plain", {}], ["big", BIG], ["tokens", FROM_TOKENS], ["overridden", OVERRIDDEN], ["fieldByField", FIELD_BY_FIELD], ["annotated", ANNOTATED_BIG], ["flat", FLAT_BIG], ["flatPlain", FLAT]]) {
       const rendered = await run(([x, op]) => window.tso.render(x, op), [POOL, options]);
       const mounted = await run(([x, op]) => window.tso.mount(x, op), [POOL, options]);
       const facts = await run((id) => window.tso.facts(id), mounted.id);
       out.canvas[key] = { rendered, mounted: facts };
+      await run((id) => window.tso.destroy(id), mounted.id);
+    }
+    // A profile switch: the canvas keeps the text size it was created with, and the tokens the switch is given
+    // feed the derivation of a canvas created without any.
+    for (const [key, options, profile, tokens] of [
+      ["keepsSize", KEEPS_SIZE, "look-plain", undefined],
+      ["keepsSizeAnnotated", KEEPS_SIZE, "look-annotated", undefined],
+      ["switchTokens", {}, "look-plain", { fontSize: 16 }],
+    ]) {
+      const mounted = await run(([x, op]) => window.tso.mount(x, op), [POOL, options]);
+      await run(([id, look, tk]) => window.tso.setProfile(id, look, tk), [mounted.id, profile, tokens]);
+      out.switch[key] = await run((id) => window.tso.facts(id), mounted.id);
       await run((id) => window.tso.destroy(id), mounted.id);
     }
     return out;
@@ -145,9 +167,21 @@ test("text-size options", { timeout: 300000 }, async (t) => {
       for (const id of TITLES) assert.deepEqual(sizes(annotated, id), [17], id);
       for (const id of EXTERNAL) assert.deepEqual(sizes(annotated, id), [14], id);
     });
-    await t2.test("the flat drawing follows the same title size", () => {
-      const flat = measured.canvas.flat.rendered.diagrams[0].facts;
-      for (const id of TITLES) assert.deepEqual(sizes(flat, id), [17], id);
+    await t2.test("the flat drawing takes the default text size for the text it writes itself", () => {
+      for (const [surface, facts] of [["static render", measured.canvas.flat.rendered.diagrams[0].facts], ["interactive canvas", measured.canvas.flat.mounted.facts]]) {
+        assert.deepEqual(sizes(facts, TASK), [15], `${surface}: task text`);
+        assert.equal(textOf(facts, TASK), "Fill form", surface);
+        assert.deepEqual(sizes(facts, ANNOTATION), [15], `${surface}: annotation`);
+        for (const id of TITLES) assert.deepEqual(sizes(facts, id), [17], `${surface}: ${id}`);
+      }
+    });
+    await t2.test("without the option the flat drawing keeps its own sizes", () => {
+      for (const [surface, facts] of [["static render", measured.canvas.flatPlain.rendered.diagrams[0].facts], ["interactive canvas", measured.canvas.flatPlain.mounted.facts]]) {
+        assert.deepEqual(sizes(facts, TASK), [12], `${surface}: task text`);
+        assert.deepEqual(sizes(facts, ANNOTATION), [11], `${surface}: annotation`);
+        assert.deepEqual(sizes(facts, "Pool"), [14], `${surface}: pool title`);
+        assert.deepEqual(sizes(facts, "LaneA"), [12.5], `${surface}: lane title`);
+      }
     });
   });
 
@@ -180,11 +214,12 @@ test("text-size options", { timeout: 300000 }, async (t) => {
     await t2.test("its import-time bounds follow externalStyle", () => {
       for (const id of EXTERNAL) assert.equal(measured.canvas.tokens.mounted.labels[id].height, 18, id);
     });
-    await t2.test("an explicit defaultStyle wins over the derived size, and externalStyle follows it", () => {
+    await t2.test("an explicit defaultStyle wins over the derived size, and the external size stays derived from the token", () => {
       const facts = measured.canvas.overridden.rendered.diagrams[0].facts;
       assert.deepEqual(sizes(facts, TASK), [15]);
-      for (const id of EXTERNAL) assert.deepEqual(sizes(facts, id), [14], id);
+      for (const id of EXTERNAL) assert.deepEqual(sizes(facts, id), [15], id);
       for (const id of TITLES) assert.deepEqual(sizes(facts, id), [17], id);
+      for (const id of EXTERNAL) assert.equal(measured.canvas.overridden.mounted.labels[id].height, 18, id);
     });
     await t2.test("an explicit externalStyle wins over the derived one, alone", () => {
       const facts = measured.canvas.fieldByField.rendered.diagrams[0].facts;
@@ -213,5 +248,28 @@ test("text-size options", { timeout: 300000 }, async (t) => {
       for (const id of EXTERNAL) assert.deepEqual(sizes(plain, id), [11], id);
     });
     await t2.test("no console error", () => assert.deepEqual(consoleLines.filter((line) => /^\[(error|pageerror)\]/.test(line)), []));
+  });
+
+  await t.test("(f) a profile switch keeps the text sizes", async (t2) => {
+    await t2.test("a canvas created at 15 px keeps 15 px, 14 px and 17 px on another look", () => {
+      const facts = measured.switch.keepsSize.facts;
+      assert.deepEqual(sizes(facts, TASK), [15]);
+      for (const id of EXTERNAL) assert.deepEqual(sizes(facts, id), [14], id);
+      for (const id of TITLES) assert.deepEqual(sizes(facts, id), [17], id);
+      for (const id of EXTERNAL) assert.equal(measured.switch.keepsSize.labels[id].height, 17, id);
+    });
+    await t2.test("the look that draws its own text keeps the size too", () => {
+      const facts = measured.switch.keepsSizeAnnotated.facts;
+      assert.deepEqual(sizes(facts, TASK), [15, 15], "task name and application badge");
+      for (const id of EXTERNAL) assert.deepEqual(sizes(facts, id), [14], id);
+      for (const id of TITLES) assert.deepEqual(sizes(facts, id), [17], id);
+    });
+    await t2.test("the tokens of the switch feed the derivation of a canvas created without one", () => {
+      const facts = measured.switch.switchTokens.facts;
+      assert.deepEqual(sizes(facts, TASK), [16]);
+      for (const id of EXTERNAL) assert.deepEqual(sizes(facts, id), [15], id);
+      for (const id of TITLES) assert.deepEqual(sizes(facts, id), [18], id);
+      for (const id of EXTERNAL) assert.equal(measured.switch.switchTokens.labels[id].height, 18, id);
+    });
   });
 });
