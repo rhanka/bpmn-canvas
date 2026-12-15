@@ -462,3 +462,31 @@ test("m1 duplicate external markers and companion ordering are reconciled with I
   assert.ok(proc.lanes.some(lane => lane.id === "LX-Duplicate"));
   assert.match(doc.getElementById("LX-Duplicate").textContent, /LX-Keep/);
 });
+
+test("M2 normalization resolves document owners on both sides of a directed link", async () => {
+  const { diagram } = await import("./fixtures/configured-layout/fixture.mjs");
+  const { normalizeProcessDocument } = await import("../dist/internal/process-normalization.js");
+  const configured = normalizationPolicy();
+  const doc = new DOMParser().parseFromString(diagram(), "application/xml");
+  // The document annotation stays in the process while its directed link is stored in the
+  // collaboration, pointing the other way: both owners have to be resolved before the link is
+  // migrated and reversed.
+  const link = doc.getElementById("LX-R1");
+  link.setAttribute("sourceRef", "LX-T");
+  link.setAttribute("targetRef", "LX-D1");
+  doc.getElementById("LX-Z").appendChild(link);
+  const edge = doc.getElementById("LX-R1-DI");
+  edge.setAttribute("sourceElement", "LX-T-DI");
+  edge.setAttribute("targetElement", "LX-D1-DI");
+  assert.equal(link.parentElement.id, "LX-Z", "the link starts in the collaboration");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z"), true);
+  assert.equal(link.parentElement.id, "LX-Main", "the link joins the process that owns the document");
+  assert.deepEqual([link.getAttribute("sourceRef"), link.getAttribute("targetRef")], ["LX-D1", "LX-T"]);
+  assert.deepEqual([edge.getAttribute("sourceElement"), edge.getAttribute("targetElement")],
+    ["LX-D1-DI", "LX-T-DI"], "the edge follows the reversed endpoints");
+  const [{ proc }] = parseProcesses(doc.documentElement.outerHTML, configured);
+  const stored = proc.connections.find(c => c.id === "LX-R1");
+  assert.equal(stored.kind, "document");
+  assert.deepEqual([stored.source, stored.target], ["LX-D1", "LX-T"]);
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z"), false, "normalization is idempotent");
+});

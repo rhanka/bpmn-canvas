@@ -212,7 +212,8 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
 
     const hasReferenceRole = (annotation: Element): boolean =>
       annotationRole(children(annotation, "text")[0]?.textContent ?? "", policy)?.role === "document";
-    for (const annotation of children(collaboration, "textAnnotation").filter(hasReferenceRole)) {
+    const referencesOf = (owner: Element): Element[] => children(owner, "textAnnotation").filter(hasReferenceRole);
+    for (const annotation of referencesOf(collaboration)) {
       const links = children(collaboration, "association").filter(link =>
         link.getAttribute("sourceRef") === id(annotation) || link.getAttribute("targetRef") === id(annotation));
       if (!links.length || !links.every(link =>
@@ -221,8 +222,18 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
       movedArtifacts?.push(annotation, ...links);
       changed = true;
     }
-    const documents = children(process, "textAnnotation").filter(hasReferenceRole);
-    const documentIds = new Set(documents.map(id));
+    const documents = referencesOf(process);
+    // A document and its link do not have to share an owner: a process-owned document can keep its
+    // link in the collaboration. Resolve the document ids of both owners before deciding what links
+    // a document and where they belong.
+    const documentIds = new Set([...documents, ...referencesOf(collaboration)].map(id));
+    for (const link of children(collaboration, "association")) {
+      const ends = [link.getAttribute("sourceRef") ?? "", link.getAttribute("targetRef") ?? ""];
+      if (!ends.some(end => documentIds.has(end)) || !ends.some(end => processIds.has(end))) continue;
+      process.append(link);
+      movedArtifacts?.push(link);
+      changed = true;
+    }
     const activities = new Set([...process.getElementsByTagNameNS(BPMN, "*")]
       .filter(element => ["task", "callActivity", "subProcess", "transaction", "adHocSubProcess"].includes(element.localName) ||
         element.localName.endsWith("Task")).map(id));

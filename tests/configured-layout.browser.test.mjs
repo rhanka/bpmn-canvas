@@ -17,6 +17,45 @@ function semantics(xml) {
 
 const domSerializer = new JSDOM().window.XMLSerializer;
 
+/** The fixture policy with the normalization contract the switched-diagram cases need. */
+function normalizedPolicy() {
+  const configured = structuredClone(policy);
+  configured.classification.metadata.normalization = {
+    externalLaneName: "LX-External", referenceLaneName: "LX-Reference", referenceParticipantName: "LX-Caption",
+    externalCalls: "all",
+  };
+  return configured;
+}
+
+/** The fixture's second collaboration, stored un-normalized so the layout has to project it. */
+function pendingDiagram(options) {
+  return diagram(options)
+    .replaceAll("LX-", "LX-B-")
+    // The bands and annotation prefixes belong to the profile: only the element ids take the prefix.
+    .replaceAll('"LX-B-X"', '"LX-X"').replaceAll('"LX-B-R"', '"LX-R"').replaceAll('"LX-B-C"', '"LX-C"')
+    .replaceAll("[LX-B-D]", "[LX-D]").replaceAll("[LX-B-A]", "[LX-A]");
+}
+
+/** The document the page imports first, with a pending collaboration appended. */
+function withPending(pending) {
+  const parser = new DOMParser();
+  const active = parser.parseFromString(diagram(), "application/xml");
+  const imported = parser.parseFromString(pending, "application/xml");
+  active.documentElement.append(...[...imported.documentElement.children].map(child => active.importNode(child, true)));
+  return active.documentElement.outerHTML;
+}
+
+/** A pending collaboration whose external lane sits in a second flat lane set, with or without DI. */
+function laneInSecondSet({ di = true } = {}) {
+  const pending = pendingDiagram();
+  const lanes = /<laneSet id="LX-B-Lanes">([\s\S]*?)<\/laneSet>/.exec(pending)[1];
+  const external = /<lane id="LX-B-a"[\s\S]*?<\/lane>/.exec(lanes)[0];
+  const moved = pending.replace(`<laneSet id="LX-B-Lanes">${lanes}</laneSet>`,
+    () => `<laneSet id="LX-B-Lanes">${lanes.replace(external, () => "")}</laneSet>` +
+      `<laneSet id="LX-B-Lanes2">${external}</laneSet>`);
+  return di ? moved : moved.replace(/<di:BPMNShape id="LX-B-a-DI"[\s\S]*?<\/di:BPMNShape>/, () => "");
+}
+
 test("a multi-source input association keeps the route for its displayed source", { timeout: 120000 }, async () => {
   const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
   const name = "LX-Multiple";
@@ -452,4 +491,76 @@ test("normalization shapes the owners in the diagram that is shown only", { time
   assert.ok(unique(saved["LX-Plane"]), `every owner has one shape, got ${JSON.stringify(saved["LX-Plane"])}`);
   assert.deepEqual(run.first.skipped, []);
   assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
+});
+
+test("M1 owner restoration adopts a lane that lives in another lane set", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const name = "LX-SwitchOwner";
+  // The external lane is stored in a second flat lane set and the shown diagram draws no shape for
+  // it, so the command has to restore that owner from the projection.
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: withPending(laneInSecondSet({ di: false })) },
+      selectDiagramIds: { [name]: "LX-B-Diagram" }, policy: normalizedPolicy(), watch: { [name]: ["LX-B-a"] } });
+  assert.deepEqual(run.identity["LX-B-a"], { count: 1, retained: true, claimed: true },
+    "the restored owner is the imported lane, once, still owning its id");
+  const saved = new DOMParser().parseFromString(run.saved, "application/xml");
+  const lanes = id => [...saved.getElementById(id).children].filter(el => el.localName === "lane").map(el => el.id);
+  assert.deepEqual(lanes("LX-B-Lanes"), ["LX-B-a", "LX-B-z", "LX-B-m"]);
+  assert.deepEqual(lanes("LX-B-Lanes2"), [], "the lane set the lane left is emptied");
+  assert.ok(run.first.changed > 0);
+  assert.deepEqual(run.first.skipped, []);
+  assert.equal(run.undone, run.before);
+  assert.equal(run.redone, run.saved);
+  assert.deepEqual(run.reopened, run.geometry);
+  assert.deepEqual(run.repeated, { changed: 0, skipped: [] });
+  assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
+});
+
+test("M2 auto-layout reverses a directed document association without a rendered edge", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const parser = new DOMParser();
+  const inactive = parser.parseFromString(diagram().replaceAll("LX-", "LX-First-"), "application/xml");
+  const active = parser.parseFromString(diagram(cases.references), "application/xml");
+  const link = active.getElementById("LX-R1");
+  link.setAttribute("sourceRef", "LX-T");
+  link.setAttribute("targetRef", "LX-D1");
+  // The selected diagram shows no route for the link, so no rendered connection exists to reverse.
+  active.getElementById("LX-R1-DI").remove();
+  inactive.documentElement.append(...[...active.documentElement.children].map(child => inactive.importNode(child, true)));
+  const name = "LX-Reverse";
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: inactive.documentElement.outerHTML },
+      selectDiagramIds: { [name]: "LX-Diagram" }, policy: normalizedPolicy() });
+  const refs = (xml, id, attrs) => {
+    const element = parser.parseFromString(xml, "application/xml").getElementById(id);
+    assert.ok(element, id);
+    return attrs.map(attr => element.getAttribute(attr));
+  };
+  const endpoints = ["sourceRef", "targetRef"];
+  assert.deepEqual(refs(run.before, "LX-R1", endpoints), ["LX-T", "LX-D1"]);
+  assert.deepEqual(refs(run.saved, "LX-R1", endpoints), ["LX-D1", "LX-T"],
+    "the endpoints follow the projection even without a connection");
+  assert.equal(parser.parseFromString(run.saved, "application/xml").getElementById("LX-R1-DI"), null,
+    "no edge is invented for a link the diagram does not draw");
+  assert.deepEqual(run.first.skipped, ["LX-D1->LX-T"], "the link has no DI, so it is reported as unplaced");
+  assert.equal(run.undone, run.before, "one undo restores the stored direction byte for byte");
+  assert.equal(run.redone, run.saved);
+  assert.equal(run.reopenedXml, run.saved);
+  assert.deepEqual(run.repeated, { changed: 0, skipped: ["LX-D1->LX-T"] });
+  assert.deepEqual(run.afterReopen, { changed: 0, skipped: ["LX-D1->LX-T"] });
+});
+
+test("the reported change count covers owners that changed semantically", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const kept = "LX-SwitchValues", restored = "LX-SwitchValuesOwner";
+  const source = withPending(laneInSecondSet());
+  const { result } = await runInBrowser(entry, kept, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [kept, restored], diagrams: { [kept]: source, [restored]: source },
+      selectDiagramIds: { [kept]: "LX-B-Diagram", [restored]: "LX-B-Diagram" }, policy: normalizedPolicy(),
+      removeLane: { [restored]: "LX-B-Reference" } });
+  // Restoring a deleted owner must not change how many owners the command reports: the lane sets
+  // whose collections changed are owners too, whether or not an owner had to be recreated.
+  assert.ok(result[kept].first.changed > 0, JSON.stringify(result[kept].first));
+  assert.deepEqual(result[restored].first.skipped, []);
+  assert.equal(result[restored].first.changed, result[kept].first.changed);
 });

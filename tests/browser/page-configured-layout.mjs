@@ -1,5 +1,5 @@
 import { createBpmnCanvas } from "../../dist/index.js";
-const { cases, diagrams, policy, removeLane, diagramIds, selectDiagramIds } = window.__fixture;
+const { cases, diagrams, policy, removeLane, diagramIds, selectDiagramIds, watch } = window.__fixture;
 
 function capture(modeler, xml) {
   const result = { shapes: {}, edges: {}, labels: {} };
@@ -31,6 +31,41 @@ function containment(modeler) {
   return parents;
 }
 
+/**
+ * The business objects the definitions own, indexed by id: a restored owner must stay the object
+ * that was imported, so a test needs the identity, not only the serialized id.
+ */
+function owners(modeler) {
+  const index = new Map();
+  const seen = new Set();
+  const visit = element => {
+    if (!element?.$type || seen.has(element)) return;
+    seen.add(element);
+    if (element.id) index.set(element.id, [...(index.get(element.id) ?? []), element]);
+    for (const property of element.$descriptor?.properties ?? []) {
+      if (property.isAttr || property.isReference || property.isBody) continue;
+      const value = element.get(property.name);
+      for (const child of Array.isArray(value) ? value : [value]) if (child?.$type) visit(child);
+    }
+  };
+  for (const element of modeler.getDefinitions().rootElements ?? []) visit(element);
+  return index;
+}
+
+/** Whether a watched business object survived the command once, and still owns its id. */
+function identityOf(modeler, captured, watched) {
+  const live = owners(modeler);
+  const registered = modeler.get("moddle").ids;
+  return Object.fromEntries(watched.map(id => {
+    const before = captured.get(id) ?? [], after = live.get(id) ?? [];
+    return [id, {
+      count: after.length,
+      retained: before.length === 1 && after.length === 1 && after[0] === before[0],
+      claimed: after.length === 1 && registered.assigned(id) === after[0],
+    }];
+  }));
+}
+
 window.configuredLayout = async () => {
   const host = document.getElementById("app");
   host.style.cssText = "width:1000px;height:600px;position:relative";
@@ -49,9 +84,12 @@ window.configuredLayout = async () => {
       const save = async () => (await modeler.saveXML()).xml;
       const before = await save();
       const containmentBefore = containment(modeler);
+      const watched = watch?.[name] ?? [];
+      const captured = watched.length ? owners(modeler) : undefined;
       const first = await h.autoLayout();
       const saved = await save();
       const containmentAfter = containment(modeler);
+      const identity = watched.length ? identityOf(modeler, captured, watched) : undefined;
       const geometry = capture(modeler, saved);
       const repeated = await h.autoLayout();
       h.undo();
@@ -63,7 +101,7 @@ window.configuredLayout = async () => {
       const reopened = capture(modeler, reopenedXml);
       const afterReopen = await h.autoLayout();
       result[name] = { first, geometry, before, saved, repeated, undone, redone, reopened, reopenedXml, afterReopen,
-        containment: { before: containmentBefore, saved: containmentAfter } };
+        containment: { before: containmentBefore, saved: containmentAfter }, identity };
     } finally {
       h.destroy();
     }
