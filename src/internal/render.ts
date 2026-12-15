@@ -1,8 +1,10 @@
 import type { Diagnostic, RenderOptions, RenderResult, RenderedDiagram } from "../types.js";
 import { abortError } from "./canvas.js";
 import { analyzeDefinitions, classifyWarnings, hasXmlComment } from "./diagnostics.js";
-import { diagramName, loadProfile, loadViewer, newInstanceId, profileConfig, tokensFromOptions } from "./engine.js";
+import { diagramName, loadProfile, loadViewer, newInstanceId, profileConfig } from "./engine.js";
 import type { ModdleLike } from "./engine.js";
+import { LaneTitleModule } from "./lane-titles.js";
+import { lookTokensFromOptions, resolveTextStyles } from "./text-style.js";
 
 /**
  * Static render: one SVG per BPMNDiagram, with a diagnostic for every diagram not returned.
@@ -16,7 +18,7 @@ export async function renderDiagrams(xml: string, options: RenderOptions = {}): 
   };
   check();
   const minSize = options.minSize ?? 20;
-  const [Viewer, profile] = await Promise.all([loadViewer(), loadProfile(options.profile ?? "", tokensFromOptions(options), options.profileOptions ?? {}, options.businessPolicy)]);
+  const [Viewer, profile] = await Promise.all([loadViewer(), loadProfile(options.profile ?? "", lookTokensFromOptions(options), options.profileOptions ?? {}, options.businessPolicy)]);
   check();
 
   const diagnostics: Diagnostic[] = [];
@@ -24,10 +26,14 @@ export async function renderDiagrams(xml: string, options: RenderOptions = {}): 
   const host = document.createElement("div");
   host.style.cssText = "position:absolute;left:-20000px;top:0;width:1600px;height:1200px";
   document.body.appendChild(host);
+  // The text styles are given to the engine before the import, so the external label bounds it computes at import
+  // and the drawing share them.
+  const text = resolveTextStyles(options);
   const viewer = new Viewer({
     container: host,
-    additionalModules: [...profile.viewerModules],
-    bpmnCanvas: profileConfig(newInstanceId(), profile),
+    additionalModules: [...profile.viewerModules, ...(text.titleFontSize === undefined ? [] : [LaneTitleModule])],
+    bpmnCanvas: profileConfig(newInstanceId(), profile, undefined, undefined, text),
+    ...(text.textRenderer ? { textRenderer: text.textRenderer } : {}),
   });
   try {
     if (hasXmlComment(xml)) diagnostics.push({ code: "comments-present", severity: "info", message: "XML comments are ignored by the render." });

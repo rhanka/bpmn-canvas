@@ -10,10 +10,11 @@ const root = new URL("../", import.meta.url);
 const published = [
   { commit: "07be09e21d852beb592314d50e0370e883c9b842", line: 1, sha256: "583423608eda0cb63146a67a6ad655858bc511ba6f0d4fd742c0d898b684295a" },
   { commit: "45aa6903174462e8dd95137971510f28ba5b4a19", line: 7, sha256: "32ed8e0a3026bc02976abc70f27ddfe1f149b8f4dc5dad00a1451dd7e86e42e9" },
+  { commit: "c719c7643a594f7da7ce5c96bd7cb9b60e2dd47a", line: 1, sha256: "fcb3d245658a5ecf9e75f59050fcc0fd20a92c9eeeb223a99632cd4ef789452c" },
 ];
 const row = ({ commit, line, sha256 }) => `git/${commit}:${line}\t${sha256}`;
 
-test("should freeze exactly the two published commit occurrence exceptions", async () => {
+test("should freeze exactly the three published commit occurrence exceptions", async () => {
   const { publishedCommitExceptions } = await import("./helpers/brand-baseline.mjs");
   assert.deepEqual(publishedCommitExceptions, published);
   assert.ok(Object.isFrozen(publishedCommitExceptions));
@@ -24,7 +25,7 @@ test("should freeze exactly the two published commit occurrence exceptions", asy
   assert.throws(() => publishedCommitExceptions.push(published[0]), TypeError);
 });
 
-test("should reject a third commit and changed lines or hashes on either published commit", async () => {
+test("should reject other commits and changed lines or hashes on published commits", async () => {
   const { outsidePublishedCommitExceptions } = await import("./helpers/brand-baseline.mjs");
   const rejected = published.flatMap(entry => [
     row({ ...entry, commit: "0".repeat(40) }),
@@ -73,7 +74,7 @@ process.exit(result.status ?? 1);
   const env = { ...process.env, PATH: `${scratch}:${process.env.PATH}` };
   delete env.NODE_TEST_CONTEXT;
   const result = spawnSync("node", [
-    "--test", "--test-name-pattern=should verify every remediation successor|should bind every reconciliation reseal",
+    "--test", "--test-concurrency=1", "--test-name-pattern=should verify every remediation successor|should bind every reconciliation reseal",
     "tests/brand-baseline.test.mjs", "tests/profile-corpus.test.mjs",
   ], { cwd: root, encoding: "utf8", env });
   assert.match(result.stdout, /^# pass 2$/m);

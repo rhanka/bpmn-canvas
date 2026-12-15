@@ -20,6 +20,10 @@ export interface BpmnCanvasConfig {
   /** Present only for the `recolor` profile. */
   /** `recolor` only: the token names the host gave. Only those recolour; the others keep the upstream colour. */
   readonly paletteColumns?: 1 | 2 | "auto";
+  /** Font size of the lane and pool titles, when the caller enlarged the text. Absent: the renderer's own. */
+  readonly titleFontSize?: number;
+  /** Font size of the text a profile writes itself, when the caller enlarged the text. Absent: the renderer's own. */
+  readonly textFontSize?: number;
 }
 
 /**
