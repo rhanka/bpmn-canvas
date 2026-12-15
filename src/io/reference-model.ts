@@ -1,4 +1,4 @@
-import { applicationPresentation, annotationRole, roleLabel, applicationHost, classifyAssociation, groupsApplicationBadges, metadataEntry, metadataValue, relationPaints, type BusinessPolicy, type ProcessMetadataPolicy, type RelationPaints } from "../internal/business-policy.js";
+import { applicationPresentation, annotationRole, roleLabel, applicationHost, classifyAssociation, groupsApplicationBadges, isExternalLaneEligible, metadataEntry, metadataValue, relationPaints, type BusinessPolicy, type ProcessMetadataPolicy, type RelationPaints } from "../internal/business-policy.js";
 import { measureApplication } from "../internal/textMetrics.js";
 import { resolveApplicationTokens, type ApplicationPresentationOptions } from "../internal/legacy-policy.js";
 import { factElement, factsOf } from "./facts.js";
@@ -491,7 +491,15 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
       const ann = annotationBoxes.has(s?.id) ? s : t, host = ann === s ? t : s;
       if (!host || (metadata && !nodes.has(host.id)) || !applicationHost(host, policy)) fail(UNHOSTED_ANNOTATION, ann, "Application needs an activity");
       if (usedAnnotations.has(ann.id) || (!allowGrouping && appSources.has(host.id))) fail("unsupported-element", a, "Multiple application attachments are not exported");
-      if (configuredStyle && allowGrouping && groupedHosts.has(host.id) && stored.length > 1) fail("invalid-semantics", a, "Relation has multiple DI edges");
+      if (configuredStyle && allowGrouping && groupedHosts.has(host.id)) {
+        if (stored.length > 1) fail("invalid-semantics", a, "Relation has multiple DI edges");
+        for (const edge of stored) {
+          if (!edge.waypoint || edge.waypoint.length < 2) fail("element-without-di", a, "Relation requires DI with two waypoints");
+          for (const p of edge.waypoint) {
+            if (![p.x, p.y].every((n) => typeof n === "number" && Number.isFinite(n))) fail("invalid-geometry", a, "Invalid waypoints");
+          }
+        }
+      }
       const group = appSources.get(host.id) ?? new Set<string>();
       group.add(ann.id);
       appSources.set(host.id, group);
@@ -501,7 +509,10 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
     if (!nodes.has(s?.id) || !nodes.has(t?.id)) fail("missing-endpoint", a, "Relation endpoint is not exported");
     const label = metadata && k === "Association" ? consumed.metadata(a, metadata.labelPath) : undefined;
     if (metadata && k === "Association") {
-      const projected = classifyAssociation(a.associationDirection, nodes.get(s.id)!.type, nodes.get(t.id)!.type);
+      const projected = classifyAssociation(a.associationDirection, nodes.get(s.id)!.type, nodes.get(t.id)!.type, {
+        source: isExternalLaneEligible(externalLane, laneOf.get(s)),
+        target: isExternalLaneEligible(externalLane, laneOf.get(t)),
+      });
       if (!projected) fail("unsupported-element", a, "Unsupported directed association endpoints");
       ck = projected;
     }

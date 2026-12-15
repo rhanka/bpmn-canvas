@@ -379,9 +379,15 @@ const linkedApp = singleApp.replace("</di:BPMNPlane>",
   '<di:BPMNEdge id="LX-Link-DI" bpmnElement="LX-Link" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"><d:waypoint x="40" y="58"/><d:waypoint x="40" y="70"/></di:BPMNEdge></di:BPMNPlane>');
 const appRule = policy.classification.annotationRoles.find(rule => rule.role === "application");
 const appPrefix = `${appRule.prefix}${policy.classification.insertSeparator}`;
+const docRule = policy.classification.annotationRoles.find(rule => rule.role === "document");
+const docPrefix = `${docRule.prefix}${policy.classification.insertSeparator}`;
 const relationPair = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
   xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
   id="LX-Defs" targetNamespace="urn:lx:test"><process id="LX-P">
+    <laneSet id="LX-Lanes">
+      <lane id="LX-Ext" name="External"><documentation>{"lx":{"band":"LX-X"}}</documentation><flowNodeRef>LX-C1</flowNodeRef></lane>
+      <lane id="LX-Role" name="Role"><documentation>{"lx":{"band":"LX-R"}}</documentation><flowNodeRef>LX-T</flowNodeRef></lane>
+    </laneSet>
     <task id="LX-T" name="Step"><dataOutputAssociation id="LX-AO"><targetRef>LX-D</targetRef></dataOutputAssociation></task>
     <dataObject id="LX-Obj"/><dataObjectReference id="LX-D" name="Record" dataObjectRef="LX-Obj"/>
     <ioSpecification><dataInput id="LX-I" name="Input"/><inputSet id="LX-IS"><dataInputRefs>LX-I</dataInputRefs></inputSet><outputSet id="LX-OS"/></ioSpecification>
@@ -389,6 +395,8 @@ const relationPair = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/
     <association id="LX-X4" sourceRef="LX-C1" targetRef="LX-I" associationDirection="One"/>
   </process>
   <di:BPMNDiagram id="LX-Diag"><di:BPMNPlane id="LX-Plane" bpmnElement="LX-P">
+    <di:BPMNShape id="LX-Ext-DI" bpmnElement="LX-Ext" isHorizontal="true"><dc:Bounds x="0" y="120" width="400" height="120"/></di:BPMNShape>
+    <di:BPMNShape id="LX-Role-DI" bpmnElement="LX-Role" isHorizontal="true"><dc:Bounds x="0" y="0" width="400" height="120"/></di:BPMNShape>
     <di:BPMNShape id="LX-T-DI" bpmnElement="LX-T"><dc:Bounds x="10" y="10" width="120" height="60"/></di:BPMNShape>
     <di:BPMNShape id="LX-D-DI" bpmnElement="LX-D"><dc:Bounds x="220" y="10" width="36" height="50"/></di:BPMNShape>
     <di:BPMNShape id="LX-I-DI" bpmnElement="LX-I"><dc:Bounds x="10" y="140" width="36" height="50"/></di:BPMNShape>
@@ -444,13 +452,19 @@ for (const [weight, fontStyle] of [[300, "0"], [700, "1"]]) {
 const configuredRelations = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
   xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
   id="LX-Defs" targetNamespace="urn:lx:test"><process id="LX-P">
+    <laneSet id="LX-Lanes">
+      <lane id="LX-Ext" name="External"><documentation>{"lx":{"band":"LX-X"}}</documentation><flowNodeRef>LX-C1</flowNodeRef></lane>
+      <lane id="LX-Role" name="Role"><documentation>{"lx":{"band":"LX-R"}}</documentation><flowNodeRef>LX-T</flowNodeRef></lane>
+    </laneSet>
     <task id="LX-T" name="Step"/><callActivity id="LX-C1" name="External call"/>
     <ioSpecification><dataInput id="LX-I" name="Input"/><inputSet id="LX-IS"><dataInputRefs>LX-I</dataInputRefs></inputSet><outputSet id="LX-OS"/></ioSpecification>
-    <textAnnotation id="LX-Doc"><text>[LX-D] Manual</text></textAnnotation>
+    <textAnnotation id="LX-Doc"><text>${docPrefix}Manual</text></textAnnotation>
     <association id="LX-X1" sourceRef="LX-C1" targetRef="LX-I" associationDirection="One"/>
     <association id="LX-X2" sourceRef="LX-Doc" targetRef="LX-T" associationDirection="One"/>
   </process>
   <di:BPMNDiagram id="LX-D"><di:BPMNPlane id="LX-Plane" bpmnElement="LX-P">
+    <di:BPMNShape id="LX-Ext-DI" bpmnElement="LX-Ext" isHorizontal="true"><dc:Bounds x="0" y="120" width="400" height="120"/></di:BPMNShape>
+    <di:BPMNShape id="LX-Role-DI" bpmnElement="LX-Role" isHorizontal="true"><dc:Bounds x="0" y="0" width="400" height="120"/></di:BPMNShape>
     <di:BPMNShape id="LX-T-DI" bpmnElement="LX-T"><dc:Bounds x="10" y="10" width="120" height="60"/></di:BPMNShape>
     <di:BPMNShape id="LX-C1-DI" bpmnElement="LX-C1"><dc:Bounds x="220" y="140" width="120" height="60"/></di:BPMNShape>
     <di:BPMNShape id="LX-I-DI" bpmnElement="LX-I"><dc:Bounds x="10" y="140" width="36" height="50"/></di:BPMNShape>
@@ -526,8 +540,6 @@ test("M6: a duplicate stored DI edge keeps main export bytes", async () => {
 
 // --- review 6: wider executable spellings, hidden application links and one row per relation class ----
 
-const docRule = policy.classification.annotationRoles.find(rule => rule.role === "document");
-const docPrefix = `${docRule.prefix}${policy.classification.insertSeparator}`;
 const executableSpelling = singleTask.replace('<process id="LX-P">', '<process id="LX-P" isExecutable="1">');
 
 test("R6-M3: the wider executable spelling stays out of the model and its native bytes", async () => {
@@ -596,6 +608,10 @@ test("R6-M1: a legacy policy keeps one badge per stored application and main geo
 const relationClasses = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
   xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
   id="LX-Defs" targetNamespace="urn:lx:test"><process id="LX-P">
+    <laneSet id="LX-Lanes">
+      <lane id="LX-Ext" name="External"><documentation>{"lx":{"band":"LX-X"}}</documentation><flowNodeRef>LX-C1</flowNodeRef></lane>
+      <lane id="LX-Role" name="Role"><documentation>{"lx":{"band":"LX-R"}}</documentation><flowNodeRef>LX-S</flowNodeRef><flowNodeRef>LX-T</flowNodeRef></lane>
+    </laneSet>
     <startEvent id="LX-S" name="Start"/><task id="LX-T" name="Step"/>
     <callActivity id="LX-C1" name="External call"/>
     <ioSpecification><dataInput id="LX-I" name="Input"/><inputSet id="LX-IS"><dataInputRefs>LX-I</dataInputRefs></inputSet><outputSet id="LX-OS"/></ioSpecification>
@@ -606,6 +622,8 @@ const relationClasses = `<definitions xmlns="http://www.omg.org/spec/BPMN/201005
     <association id="LX-K4" sourceRef="LX-T" targetRef="LX-C1" associationDirection="None"/>
   </process>
   <di:BPMNDiagram id="LX-D"><di:BPMNPlane id="LX-Plane" bpmnElement="LX-P">
+    <di:BPMNShape id="LX-Ext-DI" bpmnElement="LX-Ext" isHorizontal="true"><dc:Bounds x="0" y="120" width="560" height="120"/></di:BPMNShape>
+    <di:BPMNShape id="LX-Role-DI" bpmnElement="LX-Role" isHorizontal="true"><dc:Bounds x="0" y="0" width="560" height="120"/></di:BPMNShape>
     <di:BPMNShape id="LX-T-DI" bpmnElement="LX-T"><dc:Bounds x="200" y="10" width="120" height="60"/></di:BPMNShape>
     <di:BPMNShape id="LX-S-DI" bpmnElement="LX-S"><dc:Bounds x="60" y="10" width="36" height="36"/></di:BPMNShape>
     <di:BPMNShape id="LX-C1-DI" bpmnElement="LX-C1"><dc:Bounds x="400" y="140" width="120" height="60"/></di:BPMNShape>
@@ -683,6 +701,7 @@ test("R7-M1: whitespace-padded executable flags stay out of the model and native
 });
 
 const normalizeSvgInstance = svg => svg.replace(/bc[0-9a-z]+-annotated-/g, "bc-annotated-");
+const normalizeSvg = svg => normalizeSvgInstance(svg).replace(/marker-[0-9a-z]+/g, "marker-id");
 const metaApplications = legacyApplications.replaceAll(fixtureAppPrefix, appPrefix);
 
 test("R7-M2: metadata-enabled policy without an explicit new feature keeps main two-badge SVGs", { timeout: 120000 }, async () => {
@@ -730,8 +749,7 @@ test("R7-M2: legacy multi-badge runtime typography fits each badge independently
   }
 });
 
-test("R7-M3: metadata-enabled document association with Both keeps main layout while export still rejects it", async () => {
-  const bothDocXml = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+const bothDocXml = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
     xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
     xmlns:d="http://www.omg.org/spec/DD/20100524/DI" id="LX-Defs" targetNamespace="urn:lx:test">
     <process id="LX-P">
@@ -746,6 +764,8 @@ test("R7-M3: metadata-enabled document association with Both keeps main layout w
       <di:BPMNShape id="LX-Doc-DI" bpmnElement="LX-Doc"><dc:Bounds x="220" y="40" width="90" height="40"/></di:BPMNShape>
       <di:BPMNEdge id="LX-Both-DI" bpmnElement="LX-Both"><d:waypoint x="220" y="60"/><d:waypoint x="160" y="70"/></di:BPMNEdge>
     </di:BPMNPlane></di:BPMNDiagram></definitions>`;
+
+test("R7-M3: metadata-enabled document association with Both keeps main layout while export still rejects it", async () => {
   const parsed = parseProcesses(bothDocXml, policy);
   assert.deepEqual(parsed[0].proc.connections, [{ id: "LX-Both", source: "LX-Doc", target: "LX-T", kind: "document" }]);
   // Saved outputs captured from c719c764 with the same input and policy.
@@ -861,8 +881,10 @@ test("R7M-M2: grouped application export rejects shared annotation ownership and
   await assert.rejects(exportDiagram(parsedDup.rootElement, "drawio", options), { code: "invalid-semantics", ids: ["LX-AppLink2"] });
 });
 
-test("R7M-M4: call activity in an ordinary lane keeps main layout without classifying a data relation", async () => {
-  const roleCallXml = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" id="LX-Defs" targetNamespace="urn:lx:test">
+test("R7M-M4: call activity in an ordinary lane stays unclassified across all five surfaces", { timeout: 120000 }, async () => {
+  const roleCallXml = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+    xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:d="http://www.omg.org/spec/DD/20100524/DI" id="LX-Defs" targetNamespace="urn:lx:test">
     <process id="LX-P">
       <laneSet id="LX-Lanes">
         <lane id="LX-Ext" name="External"><documentation>{"lx":{"band":"LX-X"}}</documentation></lane>
@@ -872,12 +894,175 @@ test("R7M-M4: call activity in an ordinary lane keeps main layout without classi
       <callActivity id="LX-C" name="Inner call"/>
       <association id="LX-Dir" sourceRef="LX-C" targetRef="LX-I" associationDirection="One"/>
     </process>
-  </definitions>`;
+    <di:BPMNDiagram id="LX-Diag"><di:BPMNPlane id="LX-Plane" bpmnElement="LX-P">
+      <di:BPMNShape id="LX-Ext-DI" bpmnElement="LX-Ext" isHorizontal="true"><dc:Bounds x="0" y="0" width="400" height="120"/></di:BPMNShape>
+      <di:BPMNShape id="LX-Role-DI" bpmnElement="LX-Role" isHorizontal="true"><dc:Bounds x="0" y="120" width="400" height="140"/></di:BPMNShape>
+      <di:BPMNShape id="LX-I-DI" bpmnElement="LX-I"><dc:Bounds x="60" y="40" width="36" height="50"/></di:BPMNShape>
+      <di:BPMNShape id="LX-C-DI" bpmnElement="LX-C"><dc:Bounds x="180" y="160" width="120" height="60"/></di:BPMNShape>
+      <di:BPMNEdge id="LX-Dir-DI" bpmnElement="LX-Dir"><d:waypoint x="180" y="190"/><d:waypoint x="96" y="65"/></di:BPMNEdge>
+    </di:BPMNPlane></di:BPMNDiagram></definitions>`;
   const parsed = parseProcesses(roleCallXml, policy);
   assert.deepEqual(parsed[0].proc.connections, []);
-  // Saved outputs captured from c719c764 with the same input and policy.
+  // Saved layout outputs captured from main (b02c0a81) with the same input and policy.
   assert.deepEqual([sha(JSON.stringify(parsed)), sha(JSON.stringify(await layoutProcess(parsed[0].proc, {}, policy)))], [
     "86edf385959264c6080bf1315ec8773597a02a99e4757f0c67b538057ae66b28",
     "2d1764180e1e6eb1501153e8bd05d416a974ca91260998c8c8b438db767b36ab",
   ]);
+  const metaOnly = structuredClone(policy);
+  delete metaOnly.presentation.callMarker;
+  const { result: baseline } = await runInBrowser(fileURLToPath(new URL("./browser/page-r36-presentation.mjs", import.meta.url)),
+    "r36-role-call-baseline", page => page.evaluate(() => window.edgeWithSvg()),
+    { source: roleCallXml, policy: metaOnly, look, edgeId: "LX-Dir" });
+  assert.equal(baseline.editor.annotated, false);
+  assert.equal(baseline.static.annotated, false);
+  // Saved normalized editor and static SVG bytes captured from main (b02c0a81).
+  assert.deepEqual([sha(normalizeSvg(baseline.editorSvg)), sha(normalizeSvg(baseline.staticSvg))], [
+    "4cb23ea56703cd476762ac93a145f4a41aa082f578439ab638c5b5cf7697dbec",
+    "3031084da0accf2bd54b076421d87c45a99d0a59f2a802b8404ed927e14ed460",
+  ]);
+  const { result: configured } = await runInBrowser(fileURLToPath(new URL("./browser/page-r36-presentation.mjs", import.meta.url)),
+    "r36-role-call-tokens", page => page.evaluate(() => window.edgeWithSvg()),
+    { source: roleCallXml, policy, look, tokens, edgeId: "LX-Dir" });
+  assert.equal(configured.editor.annotated, false);
+  assert.equal(configured.static.annotated, false);
+  const options = { businessPolicy: policy };
+  const { rootElement } = await parseDefinitions(roleCallXml, options);
+  for (const format of ["drawio", "sparx"]) {
+    await assert.rejects(exportDiagram(rootElement, format, options), { code: "unsupported-element", ids: ["LX-Dir"] });
+  }
+});
+
+// --- review 8: Both document SVG fallback, shared external-lane rule, grouped link DI geometry ----
+
+test("R8-M1: Both document association keeps main editor and static SVG fallback without new presentation tokens", { timeout: 120000 }, async () => {
+  const expectedEdge = { dash: "5 5", fill: null, path: null, stroke: "rgb(22, 22, 22)", annotated: true };
+  const { result } = await runInBrowser(fileURLToPath(new URL("./browser/page-r36-presentation.mjs", import.meta.url)),
+    "r36-both-doc-svg", page => page.evaluate(() => window.edgeWithSvg()),
+    { source: bothDocXml, policy, look, edgeId: "LX-Both" });
+  assert.deepEqual([result.editor, result.static], [expectedEdge, expectedEdge]);
+  // Saved normalized editor and static SVG bytes captured from main (b02c0a81) with the same input and policy.
+  assert.deepEqual([sha(normalizeSvg(result.editorSvg)), sha(normalizeSvg(result.staticSvg))], [
+    "955d7fec8a64e3742cc796d3b14360d8e314bd783c9ed788b17c690bf0cde53d",
+    "db77ae9a64c0fc3c7f1c8b28fee81b6f85525b5c21125c921cd79ca77543e0d3",
+  ]);
+});
+
+test("R8-M2: unlaned processes exclude call-to-port data classification across all five surfaces while external-lane calls admit it", { timeout: 120000 }, async () => {
+  const unlanedCallXml = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+    xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:d="http://www.omg.org/spec/DD/20100524/DI" id="LX-Defs" targetNamespace="urn:lx:test">
+    <process id="LX-P">
+      <ioSpecification><dataInput id="LX-I" name="Input"/><inputSet id="LX-IS"><dataInputRefs>LX-I</dataInputRefs></inputSet><outputSet id="LX-OS"/></ioSpecification>
+      <callActivity id="LX-C" name="Inner call"/>
+      <association id="LX-Dir" sourceRef="LX-C" targetRef="LX-I" associationDirection="One"/>
+    </process>
+    <di:BPMNDiagram id="LX-Diag"><di:BPMNPlane id="LX-Plane" bpmnElement="LX-P">
+      <di:BPMNShape id="LX-I-DI" bpmnElement="LX-I"><dc:Bounds x="60" y="40" width="36" height="50"/></di:BPMNShape>
+      <di:BPMNShape id="LX-C-DI" bpmnElement="LX-C"><dc:Bounds x="180" y="160" width="120" height="60"/></di:BPMNShape>
+      <di:BPMNEdge id="LX-Dir-DI" bpmnElement="LX-Dir"><d:waypoint x="180" y="190"/><d:waypoint x="96" y="65"/></di:BPMNEdge>
+    </di:BPMNPlane></di:BPMNDiagram></definitions>`;
+  const parsedUnlaned = parseProcesses(unlanedCallXml, policy);
+  assert.deepEqual(parsedUnlaned[0].proc.connections, []);
+  // Saved layout outputs captured from main (b02c0a81) with the same unlaned input and policy.
+  assert.deepEqual([sha(JSON.stringify(parsedUnlaned)), sha(JSON.stringify(await layoutProcess(parsedUnlaned[0].proc, {}, policy)))], [
+    "016b6487b270581b69753381eec30126e01ada5106abcd30cf597644a158a0ce",
+    "d5dc9080e3d0142417932a7f83602000879bb2efcf19729c7159abd4db14e824",
+  ]);
+  const metaOnly = structuredClone(policy);
+  delete metaOnly.presentation.callMarker;
+  const { result: unlanedSvg } = await runInBrowser(fileURLToPath(new URL("./browser/page-r36-presentation.mjs", import.meta.url)),
+    "r36-unlaned-call-svg", page => page.evaluate(() => window.edgeWithSvg()),
+    { source: unlanedCallXml, policy: metaOnly, look, edgeId: "LX-Dir" });
+  assert.equal(unlanedSvg.editor.annotated, false);
+  assert.equal(unlanedSvg.static.annotated, false);
+  // Saved normalized editor and static SVG bytes captured from main (b02c0a81).
+  assert.deepEqual([sha(normalizeSvg(unlanedSvg.editorSvg)), sha(normalizeSvg(unlanedSvg.staticSvg))],
+    Array(2).fill("e59bd431ecb325b02831c219f541b8fbeb5abd76d274cdd63ead55010da74b4e"));
+  const options = { businessPolicy: policy };
+  const { rootElement: unlanedRoot } = await parseDefinitions(unlanedCallXml, options);
+  for (const format of ["drawio", "sparx"]) {
+    await assert.rejects(exportDiagram(unlanedRoot, format, options), { code: "unsupported-element", ids: ["LX-Dir"] });
+  }
+
+  // Positive control: placing the same call activity in the external lane admits the data relation on all five surfaces.
+  const externalCallXml = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+    xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:d="http://www.omg.org/spec/DD/20100524/DI" id="LX-Defs" targetNamespace="urn:lx:test">
+    <process id="LX-P">
+      <laneSet id="LX-Lanes">
+        <lane id="LX-Ext" name="External"><documentation>{"lx":{"band":"LX-X"}}</documentation><flowNodeRef>LX-C</flowNodeRef></lane>
+        <lane id="LX-Role" name="Role"><documentation>{"lx":{"band":"LX-R"}}</documentation></lane>
+      </laneSet>
+      <ioSpecification><dataInput id="LX-I" name="Input"/><inputSet id="LX-IS"><dataInputRefs>LX-I</dataInputRefs></inputSet><outputSet id="LX-OS"/></ioSpecification>
+      <callActivity id="LX-C" name="External call"/>
+      <association id="LX-Dir" sourceRef="LX-C" targetRef="LX-I" associationDirection="One"/>
+    </process>
+    <di:BPMNDiagram id="LX-Diag"><di:BPMNPlane id="LX-Plane" bpmnElement="LX-P">
+      <di:BPMNShape id="LX-Ext-DI" bpmnElement="LX-Ext" isHorizontal="true"><dc:Bounds x="0" y="0" width="400" height="120"/></di:BPMNShape>
+      <di:BPMNShape id="LX-Role-DI" bpmnElement="LX-Role" isHorizontal="true"><dc:Bounds x="0" y="120" width="400" height="140"/></di:BPMNShape>
+      <di:BPMNShape id="LX-I-DI" bpmnElement="LX-I"><dc:Bounds x="60" y="40" width="36" height="50"/></di:BPMNShape>
+      <di:BPMNShape id="LX-C-DI" bpmnElement="LX-C"><dc:Bounds x="180" y="30" width="120" height="60"/></di:BPMNShape>
+      <di:BPMNEdge id="LX-Dir-DI" bpmnElement="LX-Dir"><d:waypoint x="180" y="60"/><d:waypoint x="96" y="65"/></di:BPMNEdge>
+    </di:BPMNPlane></di:BPMNDiagram></definitions>`;
+  assert.deepEqual(parseProcesses(externalCallXml, policy)[0].proc.connections, [
+    { id: "LX-Dir", source: "LX-C", target: "LX-I", kind: "data" },
+  ]);
+  const { result: externalSvg } = await runInBrowser(fileURLToPath(new URL("./browser/page-r36-presentation.mjs", import.meta.url)),
+    "r36-external-call-svg", page => page.evaluate(() => window.edgeWithSvg()),
+    { source: externalCallXml, policy, look, tokens: { dataLinkArrow: true, dataLinkDash: "7 4" }, edgeId: "LX-Dir" });
+  assert.equal(externalSvg.editor.annotated, true);
+  assert.equal(externalSvg.static.annotated, true);
+  assert.equal(externalSvg.editor.dash, "7 4");
+  assert.equal(externalSvg.static.dash, "7 4");
+  const { rootElement: externalRoot } = await parseDefinitions(externalCallXml, options);
+  for (const format of ["drawio", "sparx"]) {
+    assert.ok((await exportDiagram(externalRoot, format, options)).byteLength > 0);
+  }
+});
+
+test("R8-M3: grouped application links validate present DI waypoints and finite coordinates while single links keep leniency", async () => {
+  const options = { businessPolicy: policy };
+  const oneWaypoint = source.replace(
+    '<di:BPMNEdge id="LX-AppLink2-DI" bpmnElement="LX-AppLink2"><d:waypoint x="140" y="170"/><d:waypoint x="180" y="210"/></di:BPMNEdge>',
+    '<di:BPMNEdge id="LX-AppLink2-DI" bpmnElement="LX-AppLink2"><d:waypoint x="140" y="170"/></di:BPMNEdge>',
+  );
+  assert.notEqual(oneWaypoint, source);
+  await assert.rejects(exportDiagram((await parseDefinitions(oneWaypoint, options)).rootElement, "drawio", options),
+    { code: "element-without-di", ids: ["LX-AppLink2"] });
+
+  const nonFinite = source.replace(
+    '<di:BPMNEdge id="LX-AppLink2-DI" bpmnElement="LX-AppLink2"><d:waypoint x="140" y="170"/><d:waypoint x="180" y="210"/></di:BPMNEdge>',
+    '<di:BPMNEdge id="LX-AppLink2-DI" bpmnElement="LX-AppLink2"><d:waypoint x="NaN" y="170"/><d:waypoint x="180" y="210"/></di:BPMNEdge>',
+  );
+  assert.notEqual(nonFinite, source);
+  await assert.rejects(exportDiagram((await parseDefinitions(nonFinite, options)).rootElement, "drawio", options),
+    { code: "invalid-geometry", ids: ["LX-AppLink2"] });
+
+  // Single-participant grouped host covers both draw.io and Sparx exporters.
+  const singleGroupedOneWp = metaApplications.replace(
+    '<d:waypoint x="55" y="104"/><d:waypoint x="55" y="70"/>',
+    '<d:waypoint x="55" y="104"/>',
+  );
+  const singleGroupedNaN = metaApplications.replace(
+    '<d:waypoint x="55" y="104"/><d:waypoint x="55" y="70"/>',
+    '<d:waypoint x="55" y="NaN"/><d:waypoint x="55" y="70"/>',
+  );
+  for (const format of ["drawio", "sparx"]) {
+    await assert.rejects(exportDiagram((await parseDefinitions(singleGroupedOneWp, options)).rootElement, format, options),
+      { code: "element-without-di", ids: ["LX-Link2"] });
+    await assert.rejects(exportDiagram((await parseDefinitions(singleGroupedNaN, options)).rootElement, format, options),
+      { code: "invalid-geometry", ids: ["LX-Link2"] });
+  }
+
+  // Historical single-link leniency: one waypoint or non-finite coordinates on a single hidden link keep main bytes.
+  for (const singleMutated of [
+    linkedApp.replace('<d:waypoint x="40" y="58"/><d:waypoint x="40" y="70"/>', '<d:waypoint x="40" y="58"/>'),
+    linkedApp.replace('<d:waypoint x="40" y="58"/><d:waypoint x="40" y="70"/>', '<d:waypoint x="NaN" y="58"/><d:waypoint x="40" y="70"/>'),
+  ]) {
+    const { rootElement } = await parseDefinitions(singleMutated, options);
+    assert.equal(sha(await exportDiagram(rootElement, "drawio", options)),
+      "291e18059f24d226f9e9949560468febaac830549d395202cf8228b98e59ec91");
+    assert.equal(sha(await exportDiagram(rootElement, "sparx", options)),
+      "3206db4c46374a9a76e3f9e4c99fad6367127100569af5e2286b2cafbb35500d");
+  }
 });

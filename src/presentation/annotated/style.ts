@@ -1,4 +1,4 @@
-import { classifyAssociation, type BusinessPolicy } from "../../internal/business-policy.js";
+import { classifyAssociation, isExternalLaneEligible, metadataValue, type BusinessPolicy } from "../../internal/business-policy.js";
 import { documentRect } from "../../internal/legacy-policy.js";
 // Pure helpers of the `annotated` profile: which elements it draws, colours and
 // the geometry shared with the swimlane layout. Adapted from an internal
@@ -25,9 +25,18 @@ export type AnnotatedShapeKind =
 
 export type AnnotatedConnectionKind = "sequence" | "link" | "data-link" | "trigger" | "document" | "neutral";
 
+/** Minimal lane shape read for external-lane eligibility. */
+export interface AnnotatedLaneLike {
+  readonly documentation?: readonly { readonly text?: string }[] | undefined;
+  readonly flowNodeRef?: readonly AnnotatedBoLike[] | undefined;
+}
+
 /** The subset of a bpmn-moddle business object the kind decision reads. */
 export interface AnnotatedBoLike {
   readonly $type: string;
+  readonly id?: string | undefined;
+  readonly $parent?: AnnotatedBoLike | undefined;
+  readonly laneSets?: readonly { readonly lanes?: readonly AnnotatedLaneLike[] | undefined }[] | undefined;
   readonly text?: unknown;
   readonly eventDefinitions?: readonly unknown[] | undefined;
   readonly triggeredByEvent?: boolean | undefined;
@@ -92,6 +101,19 @@ export function annotatedKind(bo: AnnotatedBoLike, di: AnnotatedDiFacts = {}, po
   }
 }
 
+function isExternalCallEndpoint(end: AnnotatedBoLike, policy: BusinessPolicy): boolean {
+  const metadata = policy.classification.metadata;
+  if (!metadata || end.$type !== "bpmn:CallActivity") return false;
+  let process = end.$parent;
+  while (process && process.$type !== "bpmn:Process") process = process.$parent;
+  const lanes = (process?.laneSets ?? []).flatMap(set => set.lanes ?? []);
+  const externalLane = lanes.findIndex(lane =>
+    metadataValue((lane.documentation ?? []).map(doc => doc.text ?? ""), metadata.kindPath) === metadata.external);
+  const memberLane = lanes.findIndex(lane =>
+    (lane.flowNodeRef ?? []).some(ref => ref === end || (end.id !== undefined && ref?.id === end.id)));
+  return isExternalLaneEligible(externalLane, memberLane >= 0 ? memberLane : undefined);
+}
+
 /** The annotated connection style of a business object, or `undefined` to leave it upstream. */
 export function annotatedConnectionKind(bo: AnnotatedBoLike, policy?: BusinessPolicy, source?: AnnotatedBoLike, target?: AnnotatedBoLike): AnnotatedConnectionKind | undefined {
   switch (bo.$type) {
@@ -114,7 +136,10 @@ export function annotatedConnectionKind(bo: AnnotatedBoLike, policy?: BusinessPo
             default: return annotatedKind(end, {}, policy) === "document" ? "document" : "";
           }
         };
-        const kind = classifyAssociation(bo.associationDirection, endpointKind(source), endpointKind(target));
+        const kind = classifyAssociation(bo.associationDirection, endpointKind(source), endpointKind(target), {
+          source: isExternalCallEndpoint(source, policy),
+          target: isExternalCallEndpoint(target, policy),
+        });
         return kind === "data" ? "data-link" : kind;
       }
       return bo.associationDirection && bo.associationDirection !== "None" ? undefined : "link";

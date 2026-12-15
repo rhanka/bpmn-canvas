@@ -167,7 +167,7 @@ export class AnnotatedRenderer extends BaseRenderer {
    */
   private connectionKind(el: DiagramElement): ReturnType<typeof annotatedConnectionKind> {
     const kind = annotatedConnectionKind(el.businessObject, this.businessPolicy, el.source?.businessObject, el.target?.businessObject);
-    if (this.businessPolicy?.classification.metadata) return kind;
+    // Keep main's annotated document-link fallback for unclassified directions (such as Both).
     if (kind === undefined && el.businessObject?.$type === "bpmn:Association" && this.endsOnDoc(el)) return "link";
     return kind;
   }
@@ -194,7 +194,7 @@ export class AnnotatedRenderer extends BaseRenderer {
     } else {
       // Associations. A plain data association is not a configured class: it keeps its reference paint.
       const configured = this.businessPolicy?.classification.metadata;
-      const toDoc = configured ? kind === "document" : this.endsOnDoc(el);
+      const toDoc = configured ? kind === "document" || (kind === "link" && this.endsOnDoc(el)) : this.endsOnDoc(el);
       const colour = getStrokeColor(el as never, toDoc ? t.docLink : t.link);
       const paints = relationPaints(t);
       const classified = configured && el.businessObject?.$type === "bpmn:Association"

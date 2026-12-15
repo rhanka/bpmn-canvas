@@ -211,6 +211,29 @@ window.applicationBadgesWithSvg = async () => {
   }
 };
 
+/** Edge paint and annotated-link membership alongside full editor and static SVGs. */
+window.edgeWithSvg = async () => {
+  const { source, policy, look, tokens, edgeId } = window.__fixture;
+  const host = document.getElementById("app");
+  host.style.cssText = "width:1000px;height:600px;position:relative";
+  const options = { businessPolicy: policy, profile: look, ...(tokens ? { tokens } : {}) };
+  const handle = createBpmnCanvas(host, { ...options, xml: source, layoutOnLoad: false });
+  try {
+    await handle.ready;
+    const { svg: editorSvg } = await handle.modeler.saveSVG();
+    const { diagrams, diagnostics } = await renderDiagrams(source, options);
+    if (!diagrams.length) throw new Error(JSON.stringify(diagnostics));
+    const doc = new DOMParser().parseFromString(diagrams[0].svg, "image/svg+xml");
+    const inspect = root => {
+      const path = root.querySelector(`[data-element-id="${edgeId}"] .djs-visual path`);
+      return { ...edgePaint(root, edgeId), annotated: path?.classList.contains("annotated-link") ?? false };
+    };
+    return { editor: inspect(host), static: inspect(doc), editorSvg, staticSvg: diagrams[0].svg };
+  } finally {
+    handle.destroy();
+  }
+};
+
 /** Editor auto-layout geometry of a stored application annotation, beside the shared layout. */
 window.applicationLayout = async () => {
   const { source, policy, look, tokens } = window.__fixture;

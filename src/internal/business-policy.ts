@@ -149,14 +149,29 @@ export function insertRole(text: string, role: AnnotationRole["role"], policy?: 
   return rule.prefix + policy!.classification.insertSeparator + text;
 }
 
-/** The configured kinds depend only on stored direction and semantic endpoint types. */
-export function classifyAssociation(direction: string | undefined, source: string, target: string):
-  "neutral" | "document" | "trigger" | "data" | undefined {
+/**
+ * Whether a call activity is eligible for a directed call-to-port data relation.
+ * Requires the owning process to declare an external lane (`externalLane >= 0`) and
+ * the call activity to belong to it; an unlaned process declares no external lane
+ * (`externalLane === -1`), so no call activity in it is external-lane eligible.
+ */
+export function isExternalLaneEligible(externalLane: number, memberLane: number | undefined): boolean {
+  return externalLane >= 0 && memberLane === externalLane;
+}
+
+/** The configured kinds depend on stored direction, semantic endpoint types and external-lane eligibility. */
+export function classifyAssociation(
+  direction: string | undefined,
+  source: string,
+  target: string,
+  external: { readonly source?: boolean; readonly target?: boolean } = {},
+): "neutral" | "document" | "trigger" | "data" | undefined {
   if (direction === undefined || direction === "None") return "neutral";
   if (direction !== "One") return;
   if (source === "document" || target === "document") return "document";
   if ((source === "call" && target === "start") || (source === "end" && target === "call")) return "trigger";
-  if ((source === "call" && target === "port-in") || (source === "port-out" && target === "call")) return "data";
+  if ((source === "call" && external.source && target === "port-in") ||
+      (source === "port-out" && target === "call" && external.target)) return "data";
 }
 
 export function metadataValue(bodies: Iterable<string>, path: readonly string[]): string | undefined {
