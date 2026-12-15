@@ -989,6 +989,15 @@ function verifyR36(successor, pins, presentation) {
   ]);
   const successors = new Map(successor.supersedesFiles.map(file => [file.path, file]));
   assert.equal(successors.size, successor.supersedesFiles.length);
+  // Base commit pins for the files the later round records for the first time.
+  const newcomers = new Map([
+    ["src/io/index.ts", {
+      bytes: 11511, sha256: "bdd2cf10ae0bd52fab57804fada6f741eab9882b287964d5d5b746eb1c274f27",
+    }],
+    ["src/io/reference-sparx.ts", {
+      bytes: 9334, sha256: "5690441d0f45a401dd876815b7ddb12ea60eb7f2727d930f41161e9849b7cf44",
+    }],
+  ]);
   assert.equal(presentation.format, "r36-presentation-export/1");
   assert.equal(presentation.baseCommit, "c719c764");
   const predecessor = "docs/design/receipts/r36-model-geometry.json";
@@ -998,14 +1007,14 @@ function verifyR36(successor, pins, presentation) {
   assert.deepEqual(pinOf(predecessor), { bytes: presentation.predecessor.bytes, sha256: presentation.predecessor.sha256 });
   const later = new Map();
   const stylePath = "src/presentation/annotated/style.ts";
-  const expectedLater = new Set([...baseFiles.keys(), stylePath,
+  const expectedLater = new Set([...baseFiles.keys(), ...newcomers.keys(), stylePath,
     "src/internal/swimlaneLayout.ts",
     "src/io/reference-model.ts", "src/presentation/annotated/renderer.ts", "tests/x24-externalization-seal.test.mjs",
     "tests/profile-src-literal-free.test.mjs",
   ]);
   for (const { path, old, new: current } of presentation.supersedesFiles) {
     assert.ok(expectedLater.delete(path), `${path}: expected presentation successor`);
-    const base = successors.get(path)?.new ?? pins.get(path) ?? (path === stylePath ? {
+    const base = successors.get(path)?.new ?? pins.get(path) ?? newcomers.get(path) ?? (path === stylePath ? {
       bytes: 7327, sha256: "8969aa2acf9e2d1b0af574dce6c050943cc7788e6703ec8acdb9c25bdc22329c",
     } : undefined);
     assert.ok(base, `${path}: known presentation predecessor`);

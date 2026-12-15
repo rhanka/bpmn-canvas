@@ -484,8 +484,11 @@ export class AnnotatedRenderer extends BaseRenderer {
     if (apps.length === 0) return;
     const t = this.tokens;
     const policy = this.businessPolicy!;
+    // Grouping several stored applications is this profile's admission: a policy without classification
+    // metadata keeps one box per annotation, as before.
+    const grouped = !!policy.classification.metadata && new Set(apps).size > 1;
     // Stored DI of a single application is the reference geometry: only grouping or new typography re-fits it.
-    if (new Set(apps).size > 1 || t.appLabelCase !== undefined || t.appLabelWeight !== undefined) {
+    if (grouped || t.appLabelCase !== undefined || t.appLabelWeight !== undefined) {
       const hostOwner = element.businessObject?.$parent;
       const ordered = [...new Set(apps)].sort((a, b) => {
         const left = a.businessObject, right = b.businessObject;

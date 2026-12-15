@@ -147,11 +147,11 @@ test("empty JavaScript policy preserves formatted export behavior", async () => 
   }
 });
 
-test("configured moddle reader preserves both executable true spellings", async () => {
+test("configured moddle reader keeps the published executable reading beside companion admission", async () => {
   const options = { businessPolicy: policy };
-  for (const flag of ["true", "1"]) {
+  for (const [flag, reading] of [["true", true], ["1", false]]) {
     const parsed = await createModdle(options).fromXML(source.replace('isExecutable="false"', `isExecutable="${flag}"`));
-    assert.equal(parsed.elementsById["LX-Other"].isExecutable, true);
+    assert.equal(parsed.elementsById["LX-Other"].isExecutable, reading);
     await assert.rejects(exportDiagram(parsed.rootElement, "drawio", options), { code: "multiple-participants" });
   }
 });
@@ -519,4 +519,132 @@ test("M6: a duplicate stored DI edge keeps main export bytes", async () => {
   // Saved output captured from c719c764 with the same input and policy: the last edge wins.
   assert.equal(sha(await exportDiagram(rootElement, "drawio", options)),
     "cb14ed42f5292f143eac1202a63c93259d8b2a87f3710603a911eeba22ff749f");
+});
+
+// --- review 6: wider executable spellings, hidden application links and one row per relation class ----
+
+const docRule = policy.classification.annotationRoles.find(rule => rule.role === "document");
+const docPrefix = `${docRule.prefix}${policy.classification.insertSeparator}`;
+const executableSpelling = singleTask.replace('<process id="LX-P">', '<process id="LX-P" isExecutable="1">');
+
+test("R6-M3: the wider executable spelling stays out of the model and its native bytes", async () => {
+  const options = { businessPolicy: policy };
+  const { rootElement } = await parseDefinitions(executableSpelling, options);
+  assert.equal(rootElement.rootElements[0].isExecutable, false);
+  const reader = await createModdle(options).fromXML(executableSpelling);
+  assert.equal(reader.rootElement.rootElements[0].isExecutable, false);
+  // Saved output captured from c719c764 with the same input and policy.
+  assert.equal(sha(await exportDiagram(rootElement, "bpmn", options)),
+    "8a3d5903366fd128b9a6763da99ed469c73f632549fd67e34393949f9bd3a7f0");
+  const companion = await parseDefinitions(source.replace('isExecutable="false"', 'isExecutable="1"'), options);
+  await assert.rejects(exportDiagram(companion.rootElement, "drawio", options), { code: "multiple-participants" });
+});
+
+test("R6-M4: a hidden application link keeps main's leniency for its stored DI", async () => {
+  const options = { businessPolicy: policy };
+  const stored = linkedApp.replace('bpmnElement="LX-Link"', 'bpmnElement="LX-Link" sourceElement="LX-T-DI"');
+  const { rootElement } = await parseDefinitions(stored, options);
+  // Saved outputs captured from c719c764 with the same input and policy.
+  assert.equal(sha(await exportDiagram(rootElement, "drawio", options)),
+    "291e18059f24d226f9e9949560468febaac830549d395202cf8228b98e59ec91");
+  assert.equal(sha(await exportDiagram(rootElement, "sparx", options)),
+    "3206db4c46374a9a76e3f9e4c99fad6367127100569af5e2286b2cafbb35500d");
+});
+
+const legacyApplications = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+  id="LX-Defs" targetNamespace="urn:lx:test"><process id="LX-P">
+    <task id="LX-T" name="Step"/>
+    <textAnnotation id="LX-App1"><text>${fixtureAppPrefix}oneLabel</text></textAnnotation>
+    <textAnnotation id="LX-App2"><text>${fixtureAppPrefix}twoLabel</text></textAnnotation>
+    <association id="LX-Link1" sourceRef="LX-App1" targetRef="LX-T"/>
+    <association id="LX-Link2" sourceRef="LX-App2" targetRef="LX-T"/>
+  </process>
+  <di:BPMNDiagram id="LX-D"><di:BPMNPlane id="LX-Plane" bpmnElement="LX-P">
+    <di:BPMNShape id="LX-T-DI" bpmnElement="LX-T"><dc:Bounds x="10" y="10" width="240" height="60"/></di:BPMNShape>
+    <di:BPMNShape id="LX-App1-DI" bpmnElement="LX-App1"><dc:Bounds x="10" y="76" width="90" height="22"/></di:BPMNShape>
+    <di:BPMNShape id="LX-App2-DI" bpmnElement="LX-App2"><dc:Bounds x="10" y="104" width="90" height="22"/></di:BPMNShape>
+    <di:BPMNEdge id="LX-Link1-DI" bpmnElement="LX-Link1" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"><d:waypoint x="55" y="76"/><d:waypoint x="55" y="70"/></di:BPMNEdge>
+    <di:BPMNEdge id="LX-Link2-DI" bpmnElement="LX-Link2" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"><d:waypoint x="55" y="104"/><d:waypoint x="55" y="70"/></di:BPMNEdge>
+  </di:BPMNPlane></di:BPMNDiagram></definitions>`;
+
+test("R6-M1: a legacy policy keeps one badge per stored application and main geometry", { timeout: 120000 }, async () => {
+  const legacy = structuredClone(fixturePolicy);
+  assert.equal(legacy.classification.metadata, undefined);
+  const expected = (position, lines) => ({ position, width: 84, height: 28, weight: "700", lines });
+  // Saved geometry captured from c719c764 with the same input and policy.
+  const boxes = [expected("translate(33.5 51)", ["oneLab", "el"]), expected("translate(122.5 51)", ["twoLab", "el"])];
+  const { result } = await runInBrowser(fileURLToPath(new URL("./browser/page-r36-presentation.mjs", import.meta.url)),
+    "r36-legacy-applications", page => page.evaluate(() => window.applicationBadges()),
+    { source: legacyApplications, policy: legacy, look });
+  assert.deepEqual([result.editor, result.static], [boxes, boxes]);
+  const parsed = parseProcesses(legacyApplications, legacy);
+  const [{ proc }] = parsed;
+  // Saved outputs captured from c719c764 with the same input and policy.
+  assert.deepEqual([sha(JSON.stringify(parsed)), sha(JSON.stringify(await layoutProcess(proc, {}, legacy)))],
+    ["982008dead4a2fcfafeded3264f38e21b0d9f9d18d2afd8e5fcb0543ac5c2e5e",
+      "350559088c8834953462cd92e7852c050b1b2bc97c8b00ea4d47116d82c0de94"]);
+  const { rootElement } = await parseDefinitions(legacyApplications, { businessPolicy: legacy });
+  for (const format of ["drawio", "sparx"]) {
+    await assert.rejects(exportDiagram(rootElement, format, { businessPolicy: legacy }), { code: "unsupported-element" });
+  }
+});
+
+const relationClasses = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+  id="LX-Defs" targetNamespace="urn:lx:test"><process id="LX-P">
+    <startEvent id="LX-S" name="Start"/><task id="LX-T" name="Step"/>
+    <callActivity id="LX-C1" name="External call"/>
+    <ioSpecification><dataInput id="LX-I" name="Input"/><inputSet id="LX-IS"><dataInputRefs>LX-I</dataInputRefs></inputSet><outputSet id="LX-OS"/></ioSpecification>
+    <textAnnotation id="LX-Doc"><text>${docPrefix}Manual</text></textAnnotation>
+    <association id="LX-K1" sourceRef="LX-C1" targetRef="LX-I" associationDirection="One"/>
+    <association id="LX-K2" sourceRef="LX-Doc" targetRef="LX-T" associationDirection="One"/>
+    <association id="LX-K3" sourceRef="LX-C1" targetRef="LX-S" associationDirection="One"/>
+    <association id="LX-K4" sourceRef="LX-T" targetRef="LX-C1" associationDirection="None"/>
+  </process>
+  <di:BPMNDiagram id="LX-D"><di:BPMNPlane id="LX-Plane" bpmnElement="LX-P">
+    <di:BPMNShape id="LX-T-DI" bpmnElement="LX-T"><dc:Bounds x="200" y="10" width="120" height="60"/></di:BPMNShape>
+    <di:BPMNShape id="LX-S-DI" bpmnElement="LX-S"><dc:Bounds x="60" y="10" width="36" height="36"/></di:BPMNShape>
+    <di:BPMNShape id="LX-C1-DI" bpmnElement="LX-C1"><dc:Bounds x="400" y="140" width="120" height="60"/></di:BPMNShape>
+    <di:BPMNShape id="LX-I-DI" bpmnElement="LX-I"><dc:Bounds x="200" y="140" width="36" height="50"/></di:BPMNShape>
+    <di:BPMNShape id="LX-Doc-DI" bpmnElement="LX-Doc"><dc:Bounds x="420" y="10" width="90" height="30"/></di:BPMNShape>
+    <di:BPMNEdge id="LX-K1-DI" bpmnElement="LX-K1" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"><d:waypoint x="400" y="170"/><d:waypoint x="236" y="165"/></di:BPMNEdge>
+    <di:BPMNEdge id="LX-K2-DI" bpmnElement="LX-K2" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"><d:waypoint x="420" y="25"/><d:waypoint x="320" y="40"/></di:BPMNEdge>
+    <di:BPMNEdge id="LX-K3-DI" bpmnElement="LX-K3" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"><d:waypoint x="400" y="150"/><d:waypoint x="96" y="46"/></di:BPMNEdge>
+    <di:BPMNEdge id="LX-K4-DI" bpmnElement="LX-K4" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"><d:waypoint x="200" y="40"/><d:waypoint x="400" y="140"/></di:BPMNEdge>
+  </di:BPMNPlane></di:BPMNDiagram></definitions>`;
+
+const associationRows = bytes => [...parser.parseFromString(new TextDecoder().decode(bytes), "application/xml").getElementsByTagName("*")]
+  .filter(element => element.localName === "association")
+  .map(element => [`${element.getAttribute("sourceRef")}->${element.getAttribute("targetRef")}`, element.getAttribute("associationDirection")]);
+
+test("R6-M2: a configured trigger keeps its stored direction in the Sparx file", async () => {
+  const options = { businessPolicy: policy, profile: look, tokens: { dataLinkArrow: true, dataLinkDash: "7 4", docLinkArrow: "none" } };
+  const { rootElement } = await parseDefinitions(relationClasses, options);
+  assert.deepEqual(associationRows(await exportDiagram(rootElement, "sparx", options)),
+    [["External_call->Start", "One"], ["External_call->Input", "One"], ["Manual->Step", "None"], ["Step->External_call", "None"]]);
+});
+
+for (const [selection, tokens, drawio, sparx] of [
+  ["first relation tokens", { dataLinkArrow: true, dataLinkDash: "7 4", docLinkArrow: "none" }, {
+    "External call->Start": ["none", "block", "1", "0", ""], "External call->Input": ["none", "open", "0", "1", "7 4"],
+    "Manual->Step": ["none", "none", "0", "1", "5 5"], "Step->External call": ["none", "none", "0", "1", "1 2"],
+  }, [["External_call->Start", "One"], ["External_call->Input", "One"], ["Manual->Step", "None"], ["Step->External_call", "None"]]],
+  ["second relation tokens", { dataLinkArrow: false, dataLinkDash: "3 1", docLinkArrow: "triangle-open" }, {
+    "External call->Start": ["none", "block", "1", "0", ""], "External call->Input": ["none", "none", "0", "1", "3 1"],
+    "Manual->Step": ["none", "block", "0", "1", "5 5"], "Step->External call": ["none", "none", "0", "1", "1 2"],
+  }, [["External_call->Start", "One"], ["External_call->Input", "None"], ["Manual->Step", "One"], ["Step->External_call", "None"]]],
+]) test(`R6-N1: every configured relation class serializes its own row with the ${selection}`, async () => {
+  const options = { businessPolicy: policy, profile: look, tokens };
+  const { rootElement } = await parseDefinitions(relationClasses, options);
+  const cells = [...parser.parseFromString(new TextDecoder().decode(await exportDiagram(rootElement, "drawio", options)), "application/xml")
+    .querySelectorAll("mxCell")];
+  const label = new Map(cells.map(cell => [cell.id, cell.getAttribute("value")]));
+  const painted = Object.fromEntries(cells.filter(cell => cell.getAttribute("edge") === "1").map(cell => {
+    const style = Object.fromEntries(cell.getAttribute("style").split(";").filter(part => part.includes("=")).map(part => part.split("=")));
+    return [`${label.get(cell.getAttribute("source"))}->${label.get(cell.getAttribute("target"))}`,
+      [style.startArrow, style.endArrow, style.endFill, style.dashed, style.dashPattern ?? ""]];
+  }));
+  assert.deepEqual(painted, drawio);
+  assert.deepEqual(associationRows(await exportDiagram(rootElement, "sparx", options)), sparx);
 });

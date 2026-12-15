@@ -51,6 +51,14 @@ const kind = (e: E): string => e.$type.split(":")[1] ?? "";
 const artifact = (e: E): boolean => ["DataObjectReference", "DataInput", "DataOutput", "TextAnnotation"].includes(kind(e));
 function fail(code: ConstructorParameters<typeof IoError>[0], e: E, message: string): never { throw new IoError(code, message, [e.id ?? ""]); }
 const list = (e: Partial<E>, key: string): E[] => e[key] ?? [];
+/**
+ * Processes whose wire spelling reads as executable while the published reader stores `false`.
+ * Only companion admission consults it: no output format ever sees a normalized boolean.
+ */
+const lexicalExecutable = new WeakSet<E>();
+export function markLexicalExecutable(process: E): void {
+  lexicalExecutable.add(process);
+}
 
 function referencePair(collaboration: E, roots: readonly E[], metadata: ProcessMetadataPolicy): PoolOwner | undefined {
   const parts = list(collaboration, "participants");
@@ -65,7 +73,7 @@ function referencePair(collaboration: E, roots: readonly E[], metadata: ProcessM
   const reference = matches[0]!, process = reference.processRef;
   const sets = list(process, "laneSets"), laneSet = sets[0];
   const lanes = list(laneSet ?? {}, "lanes"), lane = lanes[0];
-  if (process.isExecutable || sets.length !== 1 || lanes.length !== 1 || !lane || !isReference(lane) ||
+  if (process.isExecutable || lexicalExecutable.has(process) || sets.length !== 1 || lanes.length !== 1 || !lane || !isReference(lane) ||
       list(lane, "flowNodeRef").length || list(lane.childLaneSet ?? {}, "lanes").length ||
       list(process, "flowElements").length || list(process, "artifacts").length ||
       roots.some(root => root !== collaboration && list(root, "participants").some(p => p.processRef === process))) return;
@@ -423,6 +431,23 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
   }
   relations.forEach((e, i) => rank.set(e, consumed.categoryFacts(e)?.order ?? i));
   relations.sort((a, b) => rank.get(a)! - rank.get(b)!);
+  /** The hidden application link a relation may be: one application annotation attached to an activity. */
+  const applicationLink = (a: E): { ann: E; host: E } | undefined => {
+    if (kind(a) !== "Association") return undefined;
+    const ann: E | undefined = annotationBoxes.has(a.sourceRef?.id) ? a.sourceRef : annotationBoxes.has(a.targetRef?.id) ? a.targetRef : undefined;
+    const host: E | undefined = ann === a.sourceRef ? a.targetRef : a.sourceRef;
+    return ann && host && nodes.has(host.id) && applicationHost(host, policy) ? { ann, host } : undefined;
+  };
+  // Grouping several applications on one activity is this profile's admission, so only those links
+  // carry strengthened DI checks: a single historical link keeps main's leniency.
+  const groupedHosts = new Set<string>(), attached = new Map<string, number>();
+  for (const a of relations) {
+    const link = applicationLink(a);
+    if (!link) continue;
+    const count = (attached.get(link.host.id) ?? 0) + 1;
+    attached.set(link.host.id, count);
+    if (count > 1) groupedHosts.add(link.host.id);
+  }
   const connections: RefConnection[] = [];
   for (const a of relations) {
     const k = kind(a), owner = ownerOf.get(a);
@@ -455,7 +480,8 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
     const stored = edges.get(a) ?? [];
     // Strengthened DI checks cover the classes this profile admits; historical diagrams keep main's leniency.
     const configuredStyle = !!metadata && k === "Association";
-    if (configuredStyle && stored.some(edge =>
+    const link = applicationLink(a);
+    if (configuredStyle && (!link || groupedHosts.has(link.host.id)) && stored.some(edge =>
       (edge.sourceElement && edge.sourceElement.bpmnElement !== s) ||
       (edge.targetElement && edge.targetElement.bpmnElement !== t))) {
       fail("invalid-semantics", a, "Stored edge endpoints disagree with the relation");

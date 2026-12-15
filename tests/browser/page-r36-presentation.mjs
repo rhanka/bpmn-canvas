@@ -134,6 +134,19 @@ function badgePaint(root, id) {
     lines: [...(apps[0]?.querySelectorAll("tspan") ?? [])].map(span => span.textContent) };
 }
 
+/** Every application box of one activity, in drawing order. */
+function badgeList(root, id) {
+  const apps = root.querySelector(`[data-element-id="${id}"]`)?.querySelectorAll(".annotated-app") ?? [];
+  return [...apps].map(app => {
+    const rect = app.querySelector("rect");
+    const text = app.querySelector("text");
+    return { position: app.getAttribute("transform"), width: Number(rect?.getAttribute("width")),
+      height: Number(rect?.getAttribute("height")),
+      weight: text?.style.fontWeight || text?.getAttribute("font-weight") || null,
+      lines: [...app.querySelectorAll("tspan")].map(span => span.textContent) };
+  });
+}
+
 /**
  * Editor and static SVG of one fixture under the selected look and runtime tokens.
  * `shot` reads both surfaces before the canvas is destroyed, then its result is returned.
@@ -163,6 +176,11 @@ window.plainDataAssociation = async () => surfaces(({ editor, doc }) => {
 /** The stored application badge of a single annotated activity. */
 window.existingBadge = async () => surfaces(({ editor, doc }) => ({
   editor: badgePaint(editor, "LX-T"), static: badgePaint(doc, "LX-T"),
+}));
+
+/** Every application box an activity draws, on both surfaces. */
+window.applicationBadges = async () => surfaces(({ editor, doc }) => ({
+  editor: badgeList(editor, "LX-T"), static: badgeList(doc, "LX-T"),
 }));
 
 /** Editor auto-layout geometry of a stored application annotation, beside the shared layout. */

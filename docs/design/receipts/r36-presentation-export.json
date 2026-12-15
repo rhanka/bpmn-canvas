@@ -28,7 +28,7 @@
       },
       "new": {
         "bytes": 2536415,
-        "sha256": "6f35d5102fc6bd0a86542333babfb4e8b84e1d93893861a59d5bbc65633da897"
+        "sha256": "bcc1daab3e57dac00eb3460ec442f56e80f5c8155c54caaee278854f39ce1136"
       }
     },
     {
@@ -40,7 +40,7 @@
       },
       "new": {
         "bytes": 1225,
-        "sha256": "9cfd3ee18aa52592226bfd01aa71d1b90ab1de4c43c7d752b21c50774083b407"
+        "sha256": "96a8a420ba0e70b9ce3edc44cf1c26fb504a1288edf6b1bcf46d0349fff60c2c"
       }
     },
     {
@@ -51,8 +51,20 @@
         "sha256": "567310cde30ab0e86b013506d3d0cd5f9e0af5368e846ae0c21967e4dda74331"
       },
       "new": {
-        "bytes": 83848,
-        "sha256": "54bca2d875f74191a2d649a879d76097594dd0fd86391264adbdd58404594345"
+        "bytes": 84277,
+        "sha256": "807ab53f3c466bb539f76304d04e48c84a2557afc5c021f4044e93947a63db67"
+      }
+    },
+    {
+      "path": "src/io/index.ts",
+      "reason": "Keep the published executable reading beside the companion eligibility test.",
+      "old": {
+        "bytes": 11511,
+        "sha256": "bdd2cf10ae0bd52fab57804fada6f741eab9882b287964d5d5b746eb1c274f27"
+      },
+      "new": {
+        "bytes": 13058,
+        "sha256": "6c6caf339b70061aab2de341330fa72e17fe2c293a2bef34526d2cc752b92ed9"
       }
     },
     {
@@ -63,8 +75,20 @@
         "sha256": "c6b98d195e882f7f1d337f9834f86cc1a66f179fbe336907492ffbf8b8f12aa7"
       },
       "new": {
-        "bytes": 37452,
-        "sha256": "2d865a81d76b2247cd7e226776ca2b3b48f067361f38417ecafd217ba148780c"
+        "bytes": 38980,
+        "sha256": "b30861555bcca7b17b3085716b8fa1d7162b7eae06d3b25cf8117f0a40a43ab2"
+      }
+    },
+    {
+      "path": "src/io/reference-sparx.ts",
+      "reason": "Record the directed call-to-start association of a configured trigger.",
+      "old": {
+        "bytes": 9334,
+        "sha256": "5690441d0f45a401dd876815b7ddb12ea60eb7f2727d930f41161e9849b7cf44"
+      },
+      "new": {
+        "bytes": 9931,
+        "sha256": "8f266e75f3cfd9fa75962243ff01f58d0ef5a9adbcd542ee44ef9b10180f756b"
       }
     },
     {
@@ -75,8 +99,8 @@
         "sha256": "21a6d2c9638132fdd5bdcc093474567d9d5aa85226a7630b5ef8d6213e76c67d"
       },
       "new": {
-        "bytes": 35511,
-        "sha256": "2b97f1fc55455ae5d3a5c189be355ac3fa831f76b081d06ca859922f21a1fef9"
+        "bytes": 35738,
+        "sha256": "1c9a16a31d42b49140c46bfec4f2e86b00a0a742d23b3b6a457390457e0da3f5"
       }
     },
     {

@@ -8,7 +8,7 @@ import { IoError } from "./errors.js";
 import type { FidelityNotice, IoOptions } from "./errors.js";
 import { BpmnModdle } from "bpmn-moddle";
 import type { BpmnDefinitions, ModdleElement } from "../types.js";
-import { containedElements, readReferencePages, validateSemantics } from "./reference-model.js";
+import { containedElements, markLexicalExecutable, readReferencePages, validateSemantics } from "./reference-model.js";
 import { referenceDrawio } from "./reference-drawio.js";
 import { referenceSparx } from "./reference-sparx.js";
 import { graphBpmn } from "./build.js";
@@ -53,8 +53,11 @@ async function readExecutableXml(reader: InstanceType<typeof BpmnModdle>, xml: s
     const parsed: ParsedDefinitions = await reader.fromXML(xml, options);
     for (const process of parsed.rootElement.rootElements ?? []) {
       if (process.$type !== "bpmn:Process" || typeof process.isExecutable !== "string") continue;
-      const value = process.isExecutable.trim();
-      process.isExecutable = value === "1" || value === "true";
+      const wire = process.isExecutable;
+      // The published reader recognizes the exact `true` spelling: the model keeps that reading, so native
+      // bytes do not move, and only companion admission is told about the wider lexical spelling.
+      process.isExecutable = wire === "true";
+      if (wire.trim() === "1") markLexicalExecutable(process);
     }
     return parsed;
   } finally {

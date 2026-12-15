@@ -89,9 +89,11 @@ export function referenceSparx(pages: readonly RefPage[], options?: IoOptions): 
       const t = page.nodes.get(conn.target)!.label;
       const { paints } = page.presentation;
       const paint = conn.kind === "data" ? paints.data : conn.kind === "document" ? paints.document : conn.kind === "neutral" ? paints.neutral : undefined;
+      // A trigger is a directed call-to-start link: it keeps its stored direction, other classes read their arrow.
+      const direction = conn.kind === "trigger" ? "One" : paint ? (paint.arrow === "none" ? "None" : "One") : undefined;
       connectors.push({
         id: fresh(`${s}_${t}`, "Flow"), source: elemIds.get(conn.source)!, target: elemIds.get(conn.target)!, name: conn.label || "",
-        kind: conn.kind === "sequence" ? "sequence" : "ASSOC", ...(conn.configuredStyle && paint ? { direction: paint.arrow === "none" ? "None" : "One" } : {}),
+        kind: conn.kind === "sequence" ? "sequence" : "ASSOC", ...(conn.configuredStyle && direction ? { direction } : {}),
         waypoints: pts.length > 2 ? pts.slice(1, -1) : [], exitX, exitY, entryX, entryY,
       });
     }
