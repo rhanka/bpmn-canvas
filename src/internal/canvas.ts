@@ -17,12 +17,14 @@ import type {
 } from "../types.js";
 import type { BpmnCanvasLayoutService } from "./contracts.js";
 import { analyzeDefinitions, classifyWarnings, hasXmlComment, isLossy } from "./diagnostics.js";
-import { diagramName, loadEngine, loadProfile, newInstanceId, profileConfig, tokensFromOptions } from "./engine.js";
+import { diagramName, loadEngine, loadProfile, newInstanceId, profileConfig } from "./engine.js";
 import type { DefinitionsLike, EventBusLike, ModdleLike, ViewerLike } from "./engine.js";
 import { PaletteSupportModule } from "./palette.js";
 import { ReadOnlyModule } from "./readonly.js";
 import type { ReadOnlyService } from "./readonly.js";
+import { LaneTitleModule } from "./lane-titles.js";
 import { assetBaseUrl, fontUrl, imageUrl, installStyles } from "./styles.js";
+import { lookTokensFromOptions, resolveTextStyles } from "./text-style.js";
 import { initialView } from "./viewbox.js";
 import { isRedo, isUndo } from "diagram-js/lib/features/keyboard/KeyboardUtil.js";
 import type { ShapeLike } from "./viewbox.js";
@@ -129,7 +131,7 @@ export class CanvasController implements BpmnCanvasHandle {
     this.options = options;
     this.hostReadOnly = options.readOnly === true;
     this.profileId = options.profile ?? "";
-    this.tokens = tokensFromOptions(options);
+    this.tokens = lookTokensFromOptions(options);
     this.profileOptions = options.profileOptions ?? {};
     this.fitMode = options.fitMode ?? "readable";
     this.baseRevision = options.revision;
@@ -308,10 +310,14 @@ export class CanvasController implements BpmnCanvasHandle {
    * Synchronous: everything it needs is loaded before, so nothing can be superseded or destroyed meanwhile. */
   private createModeler(engine: Engine, profile: LoadedProfile, layout: unknown[]): ViewerLike {
     const limits = this.options.zoomLimits;
+    // The text styles are given to the engine before the import, so the external label bounds it computes at
+    // import and the drawing share them.
+    const text = resolveTextStyles(this.options);
     const modeler = new engine.Modeler({
       container: this.root,
-      additionalModules: [ReadOnlyModule, PaletteSupportModule, ...profile.modelerModules, ...layout],
-      bpmnCanvas: profileConfig(this.instanceId, profile, this.options.paletteColumns, this.options.ioSetSelections),
+      additionalModules: [ReadOnlyModule, PaletteSupportModule, ...profile.modelerModules, ...layout, ...(text.titleFontSize === undefined ? [] : [LaneTitleModule])],
+      bpmnCanvas: profileConfig(this.instanceId, profile, this.options.paletteColumns, this.options.ioSetSelections, text.titleFontSize),
+      ...(text.textRenderer ? { textRenderer: text.textRenderer } : {}),
       ...(limits ? { zoomScroll: { ...(limits.min !== undefined ? { minZoom: limits.min } : {}), ...(limits.max !== undefined ? { maxZoom: limits.max } : {}) } } : {}),
     });
     this.modeler = modeler;

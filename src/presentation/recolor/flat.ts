@@ -66,9 +66,11 @@ export class FlatRenderer extends BaseRenderer {
   private readonly tokens: AnnotatedTokens;
 
   private readonly businessPolicy: BusinessPolicy | undefined;
+  private readonly titleFontSize: number | undefined;
   constructor(eventBus: Any, textRenderer: Any, config: BpmnCanvasConfig | undefined) {
     super(eventBus, RENDER_PRIORITY);
     this.businessPolicy = config?.businessPolicy;
+    this.titleFontSize = config?.titleFontSize;
     this.textRenderer = textRenderer;
     this.tokens = config?.lookTokens ?? (() => { throw new ProfileContractError("profile-resource-missing"); })();
   }
@@ -168,7 +170,8 @@ export class FlatRenderer extends BaseRenderer {
           box: { width: h, height: 30 },
           align: "center-middle",
           padding: 8,
-          style: { fill: getLabelColor(element, contrastText(fill, this.tokens.text, WHITE), stroke), fontSize: kind === "pool" ? 14 : 12.5, fontWeight: 700 },
+          // The pool and lane titles follow an enlarged text (`config.bpmnCanvas.titleFontSize`), else the look's own.
+          style: { fill: getLabelColor(element, contrastText(fill, this.tokens.text, WHITE), stroke), fontSize: this.titleFontSize ?? (kind === "pool" ? 14 : 12.5), fontWeight: 700 },
         });
         svgAttr(label, { transform: `translate(0 ${h}) rotate(-90)` });
         svgClasses(label).add("djs-label");

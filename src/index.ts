@@ -27,6 +27,8 @@ export type {
   RenderedDiagram,
   SetXmlOptions,
   SetXmlResult,
+  TextStyle,
+  TextRendererOptions,
   WatermarkOptions,
   WheelMode,
 } from "./types.js";
