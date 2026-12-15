@@ -253,8 +253,38 @@ labels are identical.
 
 ## Static render
 
-`renderDiagrams(xml, { profile?, minSize?, signal? })` returns one SVG per diagram and a diagnostic
+`renderDiagrams(xml, { profile?, minSize?, signal?, textRenderer? })` returns one SVG per diagram and a diagnostic
 for every diagram it did not return, including `filtered-small`. It needs a browser DOM.
+
+## Text size
+
+`textRenderer: { defaultStyle?, externalStyle? }` enlarges the text of the interactive canvas and of the static
+render. The fields are the bpmn-js `TextRenderer` style (`fontFamily`, `fontSize`, `fontWeight`, `lineHeight`),
+given field by field; a field left out keeps the engine default. `defaultStyle` is the text inside its shape
+(task, sub-process, annotation, collapsed pool), `externalStyle` the labels placed outside it (event, gateway,
+sequence flow, data object). The styles reach bpmn-js before the document is imported, so the bounds computed at
+import for an external label are the bounds of what is drawn: a single-line label is `1.2 x fontSize` high,
+rounded up (17 px at 14 px).
+
+```ts
+createBpmnCanvas(host, { xml, textRenderer: { defaultStyle: { fontSize: 15 }, externalStyle: { fontSize: 14 } } });
+renderDiagrams(xml, { profile: "look-annotated", textRenderer: { defaultStyle: { fontSize: 15 } } });
+```
+
+- The look-token `fontSize` (`tokens.fontSize`, or any token alias) derives both styles: `defaultStyle.fontSize` at that size, `externalStyle.fontSize`
+  one point less. A style given in `textRenderer` wins field by field, for the field it sets:
+  `{ tokens: { fontSize: 16 }, textRenderer: { externalStyle: { fontSize: 13 } } }` draws the default
+  text at 16 px and the external labels at 13 px, and `{ tokens: { fontSize: 16 }, textRenderer:
+  { defaultStyle: { fontSize: 15 } } }` draws the default text at 15 px while the external labels stay at
+  the token-derived 15 px. Only without a look-token size does an explicit default size carry the external
+  labels, one point under it.
+- Lane and pool titles are drawn two points above the default text (17 px at 15 px), on every profile. The
+  annotated look, which draws its own header columns at `t.fontSize + 2`, takes the same default size, and the flat
+  drawing of the recolour look writes its task text and annotations at the default size too.
+- With neither option the drawing is untouched: no module is added, the engine keeps its defaults, and the package
+  has no text size of its own, so the saved SVG is byte-identical to the one a canvas without the option draws.
+  `setProfile` keeps the styles of the instance, and the tokens it is given derive the sizes of a canvas created
+  without any.
 
 ## Testing a host with vitest
 

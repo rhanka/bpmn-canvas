@@ -24,8 +24,8 @@
         "sha256": "c1a72347d969b82449ad164b637d7a866be9fb1714cb7ec45ce65fac08d1fc5e"
       },
       "new": {
-        "bytes": 2536805,
-        "sha256": "3bab8953efaac1b48d5b302a25423ab83fd198081e5a460645feb7f78ed1e0ff"
+        "bytes": 2537499,
+        "sha256": "24391a0f10f78dfc652ac5524d2ff73986d39f46b76a5baa12df599ccc32d717"
       }
     },
     {
@@ -37,7 +37,7 @@
       },
       "new": {
         "bytes": 1225,
-        "sha256": "7caa21ecb7feecd636de35696736a161d25be5bddc164287317157b0140afc05"
+        "sha256": "7e7ad7ba3bd6140ecafee75a19a0d412337b41fe5ff77b941a9ca69704942e3e"
       }
     },
     {
@@ -62,6 +62,18 @@
       "new": {
         "bytes": 79683,
         "sha256": "567310cde30ab0e86b013506d3d0cd5f9e0af5368e846ae0c21967e4dda74331"
+      }
+    },
+    {
+      "path": "src/presentation/recolor/flat.ts",
+      "reason": "Record the text-size successor of the recolour renderer.",
+      "old": {
+        "bytes": 10789,
+        "sha256": "a3808d12f706d3014d56ccd3c56c2a20115f283e3f36bcef6c2dce0facbe83c7"
+      },
+      "new": {
+        "bytes": 11476,
+        "sha256": "0368a94fd335012afc44cd4a9c0e419adbed7fafa19229bd6b76f632e9256e63"
       }
     }
   ],

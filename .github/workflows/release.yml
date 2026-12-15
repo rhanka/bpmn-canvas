@@ -61,10 +61,16 @@ jobs:
 
       - run: npm ci
 
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: node_modules/.cache/bpmn-xsd
-          key: bpmn-xsd-${{ hashFiles('tests/fixtures/xsd/SOURCE.md') }}
+      # The OMG schemas are not redistributed (see tests/fixtures/xsd/SOURCE.md). The release reads them
+      # from the same private mirror as CI; the tests still check each file against its pinned sha256.
+      - name: Fetch the OMG schemas from the private mirror
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.XSD_MIRROR_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.XSD_MIRROR_SECRET_KEY }}
+          AWS_DEFAULT_REGION: bhs
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: aws s3 cp --recursive --endpoint-url https://s3.bhs.io.cloud.ovh.net s3://bpmn-canvas-xsd-mirror/bpmn-xsd/20100501/ node_modules/.cache/bpmn-xsd/
 
       - run: npx playwright-core install --with-deps chromium
       - run: npm run typecheck
