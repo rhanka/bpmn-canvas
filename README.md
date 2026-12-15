@@ -272,14 +272,19 @@ renderDiagrams(xml, { profile: "look-annotated", textRenderer: { defaultStyle: {
 ```
 
 - The look-token `fontSize` (`tokens.fontSize`, or any token alias) derives both styles: `defaultStyle.fontSize` at that size, `externalStyle.fontSize`
-  one point less. A style given in `textRenderer` wins field by field, so
+  one point less. A style given in `textRenderer` wins field by field, for the field it sets:
   `{ tokens: { fontSize: 16 }, textRenderer: { externalStyle: { fontSize: 13 } } }` draws the default
-  text at 16 px and the external labels at 13 px.
+  text at 16 px and the external labels at 13 px, and `{ tokens: { fontSize: 16 }, textRenderer:
+  { defaultStyle: { fontSize: 15 } } }` draws the default text at 15 px while the external labels stay at
+  the token-derived 15 px. Only without a look-token size does an explicit default size carry the external
+  labels, one point under it.
 - Lane and pool titles are drawn two points above the default text (17 px at 15 px), on every profile. The
-  annotated look, which draws its own header columns at `t.fontSize + 2`, takes the same default size.
+  annotated look, which draws its own header columns at `t.fontSize + 2`, takes the same default size, and the flat
+  drawing of the recolour look writes its task text and annotations at the default size too.
 - With neither option the drawing is untouched: no module is added, the engine keeps its defaults, and the package
   has no text size of its own, so the saved SVG is byte-identical to the one a canvas without the option draws.
-  `setProfile` keeps the styles of the instance.
+  `setProfile` keeps the styles of the instance, and the tokens it is given derive the sizes of a canvas created
+  without any.
 
 ## Testing a host with vitest
 

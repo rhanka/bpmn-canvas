@@ -110,6 +110,7 @@ async function measure() {
       ["keepsSize", KEEPS_SIZE, "look-plain", undefined],
       ["keepsSizeAnnotated", KEEPS_SIZE, "look-annotated", undefined],
       ["switchTokens", {}, "look-plain", { fontSize: 16 }],
+      ["switchDropsTokens", { tokens: { fontSize: 16 } }, "look-plain", undefined],
     ]) {
       const mounted = await run(([x, op]) => window.tso.mount(x, op), [POOL, options]);
       await run(([id, look, tk]) => window.tso.setProfile(id, look, tk), [mounted.id, profile, tokens]);
@@ -270,6 +271,11 @@ test("text-size options", { timeout: 300000 }, async (t) => {
       for (const id of EXTERNAL) assert.deepEqual(sizes(facts, id), [15], id);
       for (const id of TITLES) assert.deepEqual(sizes(facts, id), [18], id);
       for (const id of EXTERNAL) assert.equal(measured.switch.switchTokens.labels[id].height, 18, id);
+    });
+    await t2.test("a switch without tokens does not inherit the tokens the canvas was created with", () => {
+      const facts = measured.switch.switchDropsTokens.facts;
+      const plain = measured.canvas.plain.mounted.facts;
+      for (const id of [TASK, ...EXTERNAL, ...TITLES]) assert.deepEqual(sizes(facts, id), sizes(plain, id), id);
     });
   });
 });
