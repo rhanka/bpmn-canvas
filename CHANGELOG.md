@@ -8,6 +8,9 @@ Compatibility data is injected instead of shipped; see `docs/migration-0.3-to-0.
   (`parseDefinitions`, `createModdle`, `listDiagrams`, `importDiagram`, `export`), and the profile
   entries (`presentation.looks`, `presentation.palette`, `presentation.layout`, `metrics`,
   `classification`, `navigation`, `exportFacts`).
+- Added: the `textRenderer` option (`defaultStyle`, `externalStyle`) on `renderDiagrams` and
+  `createBpmnCanvas`, derived from the look-token `fontSize` when given; lane and pool titles are drawn
+  two points above the default text. Without either option the output is unchanged.
 - Changed: the injected mechanism and the category names; the palette action-id prefix
   (`annotated.<action>`) and the CSS variables under category names
   (`--bpmn-canvas-annotated-icon`, `--bpmn-canvas-annotated-accent`,
