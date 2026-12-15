@@ -39,12 +39,12 @@ function shadeColor(hex: string, factor: number): string {
 }
 export function lookTokens(look: Rec, overrides: Rec = {}): { tokens: Rec; named?: string[] } {
   const given = Object.fromEntries(Object.entries(overrides).filter(([, v]) => v !== undefined));
-  validatePresentationOverrides(given);
   const tokens = { ...look.tokens };
   const named = new Set(Object.keys(given));
   if (typeof given.stroke === "string") for (const key of lineKeys) { tokens[key] = given.stroke; named.add(key); }
   if (typeof given.fill === "string") { tokens.taskFill = given.fill; named.add("taskFill"); }
   Object.assign(tokens, given);
+  validatePresentationOverrides(tokens);
   if (given.docLink === undefined && given.link !== undefined) tokens.docLink = tokens.link;
   if (given.laneHeaderFill === undefined && given.laneFill !== undefined) tokens.laneHeaderFill = tokens.laneFill;
   if (given.taskFillEnd === undefined && typeof tokens.taskFill === "string" && tokens.taskFill !== look.tokens.taskFill) tokens.taskFillEnd = shadeColor(tokens.taskFill, 0.95);

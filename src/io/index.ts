@@ -55,9 +55,10 @@ async function readExecutableXml(reader: InstanceType<typeof BpmnModdle>, xml: s
       if (process.$type !== "bpmn:Process" || typeof process.isExecutable !== "string") continue;
       const wire = process.isExecutable;
       // The published reader recognizes the exact `true` spelling: the model keeps that reading, so native
-      // bytes do not move, and only companion admission is told about the wider lexical spelling.
+      // bytes do not move, and only companion admission is told about the wider lexical spellings.
       process.isExecutable = wire === "true";
-      if (wire.trim() === "1") markLexicalExecutable(process);
+      const trimmed = wire.trim();
+      if (trimmed === "1" || trimmed === "true") markLexicalExecutable(process);
     }
     return parsed;
   } finally {

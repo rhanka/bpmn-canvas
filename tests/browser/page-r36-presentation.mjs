@@ -58,17 +58,26 @@ window.__ready = true;
 
 window.invalidTokens = async () => {
   const { source, policy, look } = window.__fixture;
-  for (const [field, value] of Object.entries({
-    docLinkArrow: "mystery", dataLinkDash: "", roleLabelCase: "lower", appLabelCase: "lower",
-    appLabelWeight: 0, gatewayLabelWeight: 1001, branchLabelText: 42, branchLabelCase: "lower", branchLabelWeight: 1.5,
-  })) {
+  for (const [field, value] of [
+    ["docLinkArrow", "mystery"],
+    ["dataLinkDash", ""],
+    ["dataLinkDash", "7 4;endArrow=none"],
+    ["dataLinkDash", "7,4"],
+    ["roleLabelCase", "lower"],
+    ["appLabelCase", "lower"],
+    ["appLabelWeight", 0],
+    ["gatewayLabelWeight", 1001],
+    ["branchLabelText", 42],
+    ["branchLabelCase", "lower"],
+    ["branchLabelWeight", 1.5],
+  ]) {
     try {
       await renderDiagrams(source, { businessPolicy: policy, profile: look, tokens: { [field]: value } });
     } catch (error) {
       if (error.code === "profile-schema") continue;
       throw error;
     }
-    throw new Error(`Accepted invalid runtime token ${field}`);
+    throw new Error(`Accepted invalid runtime token ${field}=${JSON.stringify(value)}`);
   }
 };
 
@@ -182,6 +191,25 @@ window.existingBadge = async () => surfaces(({ editor, doc }) => ({
 window.applicationBadges = async () => surfaces(({ editor, doc }) => ({
   editor: badgeList(editor, "LX-T"), static: badgeList(doc, "LX-T"),
 }));
+
+/** Every application box alongside the full editor and static SVGs. */
+window.applicationBadgesWithSvg = async () => {
+  const { source, policy, look, tokens } = window.__fixture;
+  const host = document.getElementById("app");
+  host.style.cssText = "width:1000px;height:600px;position:relative";
+  const options = { businessPolicy: policy, profile: look, ...(tokens ? { tokens } : {}) };
+  const handle = createBpmnCanvas(host, { ...options, xml: source, layoutOnLoad: false });
+  try {
+    await handle.ready;
+    const { svg: editorSvg } = await handle.modeler.saveSVG();
+    const { diagrams, diagnostics } = await renderDiagrams(source, options);
+    if (!diagrams.length) throw new Error(JSON.stringify(diagnostics));
+    const doc = new DOMParser().parseFromString(diagrams[0].svg, "image/svg+xml");
+    return { editor: badgeList(host, "LX-T"), static: badgeList(doc, "LX-T"), editorSvg, staticSvg: diagrams[0].svg };
+  } finally {
+    handle.destroy();
+  }
+};
 
 /** Editor auto-layout geometry of a stored application annotation, beside the shared layout. */
 window.applicationLayout = async () => {

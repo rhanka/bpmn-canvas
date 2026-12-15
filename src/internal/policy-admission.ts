@@ -1,7 +1,7 @@
 import schema from "./business-policy.schema.json" with { type: "json" };
 import { canonicalDigest, ProfileContractError } from "../profile/canonical.js";
 import { parseProfileText } from "../profile/contracts.js";
-import type { BusinessPolicy } from "./business-policy.js";
+import { PRESENTATION_TOKEN_FIELDS, type BusinessPolicy } from "./business-policy.js";
 
 type Rule = Record<string, any>;
 const same = (a: unknown, b: unknown): boolean => canonicalDigest(a) === canonicalDigest(b);
@@ -37,13 +37,8 @@ function conforms(value: any, rule: Rule): boolean {
   return true;
 }
 
-const presentationFields = [
-  "docLinkArrow", "dataLinkDash", "roleLabelCase", "appLabelCase", "appLabelWeight",
-  "gatewayLabelWeight", "branchLabelText", "branchLabelCase", "branchLabelWeight",
-] as const;
-
 export function validatePresentationOverrides(overrides: Record<string, unknown>): void {
-  for (const field of presentationFields) {
+  for (const field of PRESENTATION_TOKEN_FIELDS) {
     if (overrides[field] !== undefined && !conforms(overrides[field], schema.$defs.tokens.properties[field])) {
       throw new ProfileContractError("profile-schema");
     }

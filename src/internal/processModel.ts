@@ -1,4 +1,4 @@
-import { applicationPresentation, annotationRole, roleLabel, applicationHost, classifyAssociation, metadataValue, type ApplicationTokens, type BusinessPolicy } from "./business-policy.js";
+import { applicationPresentation, annotationRole, roleLabel, applicationHost, metadataValue, type ApplicationTokens, type BusinessPolicy } from "./business-policy.js";
 import { resolveApplicationTokens, type ApplicationPresentationOptions } from "./legacy-policy.js";
 // BPMN XML -> layout input. Adapted from an internal TypeScript implementation that
 // mirrors an internal Python model (parse a process, normalize connection kinds and
@@ -185,6 +185,7 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
   if (!lanes.length) lanes.push({ name: "Lane 1", nodes: [] });
   const external = lanes.findIndex(lane => lane.kind === "external");
   const fallbackLane = Math.max(0, lanes.findIndex(lane => lane.kind !== "external"));
+  const externalCall = (id: string): boolean => external !== -1 && laneMembers.get(id) === external && nodes.get(id)?.type === "call";
   const conns: LayoutConnection[] = [];
   const triggerCalls = new Set<string>();
   const diagnostics: NonNullable<LayoutProcessInput["diagnostics"]> = [];
@@ -218,8 +219,12 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
       else if (nodes.has(s) && nodes.has(g)) {
         const direction = el.getAttribute("associationDirection") ?? "None";
         const label = metadata && metadataText(el, metadata.labelPath);
-        const kind = metadata ? classifyAssociation(direction, tOf(nodes.get(s)!), tOf(nodes.get(g)!))
-          : docIds.has(s) || docIds.has(g) ? "document" : undefined;
+        const kind = metadata && direction === "None" ? "neutral"
+          : docIds.has(s) || docIds.has(g) ? "document"
+          : metadata && direction === "One" && ((nodes.get(s)?.type === "call" && nodes.get(g)?.type === "start") ||
+              (nodes.get(s)?.type === "end" && nodes.get(g)?.type === "call")) ? "trigger"
+          : metadata && direction === "One" && ((externalCall(s) && nodes.get(g)?.type === "port-in") ||
+              (nodes.get(s)?.type === "port-out" && externalCall(g))) ? "data" : undefined;
         if (kind) conns.push({ id, source: s, target: g, kind, ...(label === undefined ? {} : { label }) });
         if (kind === "trigger") triggerCalls.add(nodes.get(s)?.type === "call" ? s : g);
       }

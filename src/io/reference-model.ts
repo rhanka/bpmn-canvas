@@ -1,4 +1,4 @@
-import { applicationPresentation, annotationRole, roleLabel, applicationHost, classifyAssociation, metadataEntry, metadataValue, relationPaints, type BusinessPolicy, type ProcessMetadataPolicy, type RelationPaints } from "../internal/business-policy.js";
+import { applicationPresentation, annotationRole, roleLabel, applicationHost, classifyAssociation, groupsApplicationBadges, metadataEntry, metadataValue, relationPaints, type BusinessPolicy, type ProcessMetadataPolicy, type RelationPaints } from "../internal/business-policy.js";
 import { measureApplication } from "../internal/textMetrics.js";
 import { resolveApplicationTokens, type ApplicationPresentationOptions } from "../internal/legacy-policy.js";
 import { factElement, factsOf } from "./facts.js";
@@ -317,6 +317,7 @@ export function readReferencePages(definitions: BpmnDefinitions, policy?: Busine
   const typography = {
     ...applicationPresentation(tokens),
     fit: tokens?.appLabelCase !== undefined || tokens?.appLabelWeight !== undefined,
+    allowGrouping: groupsApplicationBadges(policy, tokens),
   };
   const presentation: RefPresentation = {
     ...(typography.fit ? { appTypography: { bold: typography.bold } } : {}),
@@ -327,7 +328,7 @@ export function readReferencePages(definitions: BpmnDefinitions, policy?: Busine
   consumed.assertComplete(definitions);
   return pages;
 }
-function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwner | undefined, byId: Map<string, E>, consumed: ProjectionConsumption, policy: BusinessPolicy | undefined, presentation: RefPresentation, { casing, bold, fit }: ReturnType<typeof applicationPresentation> & { fit: boolean }): RefPage {
+function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwner | undefined, byId: Map<string, E>, consumed: ProjectionConsumption, policy: BusinessPolicy | undefined, presentation: RefPresentation, { casing, bold, fit, allowGrouping }: ReturnType<typeof applicationPresentation> & { fit: boolean; allowGrouping: boolean }): RefPage {
   const metadata = policy?.classification?.metadata;
   if (metadata) consumed.metadata(process, metadata.kindPath);
   consumed.consume(process, "flowElements", "artifacts", "laneSets");
@@ -481,7 +482,7 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
     // Strengthened DI checks cover the classes this profile admits; historical diagrams keep main's leniency.
     const configuredStyle = !!metadata && k === "Association";
     const link = applicationLink(a);
-    if (configuredStyle && (!link || groupedHosts.has(link.host.id)) && stored.some(edge =>
+    if (configuredStyle && (!link || (allowGrouping && groupedHosts.has(link.host.id))) && stored.some(edge =>
       (edge.sourceElement && edge.sourceElement.bpmnElement !== s) ||
       (edge.targetElement && edge.targetElement.bpmnElement !== t))) {
       fail("invalid-semantics", a, "Stored edge endpoints disagree with the relation");
@@ -489,7 +490,8 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
     if (k === "Association" && (annotationBoxes.has(s?.id) || annotationBoxes.has(t?.id))) {
       const ann = annotationBoxes.has(s?.id) ? s : t, host = ann === s ? t : s;
       if (!host || (metadata && !nodes.has(host.id)) || !applicationHost(host, policy)) fail(UNHOSTED_ANNOTATION, ann, "Application needs an activity");
-      if (!metadata && (usedAnnotations.has(ann.id) || appSources.has(host.id))) fail("unsupported-element", a, "Multiple application attachments are not exported");
+      if (usedAnnotations.has(ann.id) || (!allowGrouping && appSources.has(host.id))) fail("unsupported-element", a, "Multiple application attachments are not exported");
+      if (configuredStyle && allowGrouping && groupedHosts.has(host.id) && stored.length > 1) fail("invalid-semantics", a, "Relation has multiple DI edges");
       const group = appSources.get(host.id) ?? new Set<string>();
       group.add(ann.id);
       appSources.set(host.id, group);
@@ -524,7 +526,7 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
       continue;
     }
     const text = [...annotationBoxes].filter(([id]) => group.has(id)).map(([, app]) => app.text).join("\n");
-    const { width: w, height: h, lines } = measureApplication(text, n.box.w, policy!, bold, fit);
+    const { width: w, height: h, lines } = measureApplication(text, n.box.w, policy!, bold, fit || group.size > 1);
     n.application = lines.join("\n");
     applicationsByHost.set(host, { text: n.application, box: { x: n.box.x + (n.box.w - w) / 2,
       y: n.box.y + n.box.h - policy!.presentation.layout!.appBadge.overlap, w, h } });
@@ -545,7 +547,8 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
       n.type = direction === "in" ? "object-in" : "object-out";
     }
     const primary = facts?.primary;
-    const c = primary ? incident.find((a) => a.id === primary.id) : metadata
+    const historicalArtifact = laneEls.includes(facts?.lane) && !n.configuredItem;
+    const c = primary ? incident.find((a) => a.id === primary.id) : metadata && !historicalArtifact
       ? incident.find(c => c.kind === (n.type === "document" ? "document" : "data"))
       : incident[0];
     if (primary && !c) fail("invalid-semantics", e, "Primary association must be incident");

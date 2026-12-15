@@ -1,5 +1,5 @@
 import { ProfileContractError } from "../../profile/canonical.js";
-import { applicationHost, applicationPresentation, displayCase, metadataEntry, metadataValue, relationPaints, roleLabel, type BusinessPolicy } from "../../internal/business-policy.js";
+import { applicationHost, applicationPresentation, displayCase, groupsApplicationBadges, metadataEntry, metadataValue, relationPaints, roleLabel, type BusinessPolicy } from "../../internal/business-policy.js";
 import { measureApplication } from "../../internal/textMetrics.js";
 import { attachedAnnotations, badgeBoxes, layoutPolicy } from "../../internal/legacy-policy.js";
 // `annotated` renderer for bpmn-js. Display only: the BPMN XML is never written by it.
@@ -484,11 +484,11 @@ export class AnnotatedRenderer extends BaseRenderer {
     if (apps.length === 0) return;
     const t = this.tokens;
     const policy = this.businessPolicy!;
-    // Grouping several stored applications is this profile's admission: a policy without classification
-    // metadata keeps one box per annotation, as before.
-    const grouped = !!policy.classification.metadata && new Set(apps).size > 1;
-    // Stored DI of a single application is the reference geometry: only grouping or new typography re-fits it.
-    if (grouped || t.appLabelCase !== undefined || t.appLabelWeight !== undefined) {
+    const hasTypography = t.appLabelCase !== undefined || t.appLabelWeight !== undefined;
+    // Grouping several stored applications requires both classification metadata and an explicit
+    // new presentation feature: metadata alone or typography tokens alone keep independent badges.
+    const grouped = groupsApplicationBadges(policy, t) && new Set(apps).size > 1;
+    if (grouped) {
       const hostOwner = element.businessObject?.$parent;
       const ordered = [...new Set(apps)].sort((a, b) => {
         const left = a.businessObject, right = b.businessObject;
@@ -505,6 +505,21 @@ export class AnnotatedRenderer extends BaseRenderer {
       const app = ordered[0]!;
       this.appBox(gfx, { name, x: (element.width - fit.width) / 2, y: element.height - badge.overlap, ...fit },
         getFillColor(app as never, t.appFill), getStrokeColor(app as never, t.appLine));
+      return;
+    }
+    if (hasTypography) {
+      const { casing, bold } = applicationPresentation(t);
+      const badge = layoutPolicy(policy).appBadge;
+      const fitted = apps.map(app => {
+        const name = roleLabel(app.businessObject?.text, policy, true, casing);
+        return { app, name, ...measureApplication(name, element.width, policy, bold, true) };
+      });
+      let x = (element.width - fitted.reduce((n, item) => n + item.width, 0) - badge.gap * Math.max(0, fitted.length - 1)) / 2;
+      for (const item of fitted) {
+        this.appBox(gfx, { name: item.name, x, y: element.height - badge.overlap, width: item.width, height: item.height, lines: item.lines },
+          getFillColor(item.app as never, t.appFill), getStrokeColor(item.app as never, t.appLine));
+        x += item.width + badge.gap;
+      }
       return;
     }
     const names = apps.map((a) => roleText(a.businessObject?.text, this.businessPolicy));

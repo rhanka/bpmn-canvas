@@ -179,7 +179,7 @@
         "docLinkDash": { "type": "string", "minLength": 1 },
         "dataLinkArrow": { "type": "boolean" },
         "docLinkArrow": { "enum": ["none", "open", "triangle-open"] },
-        "dataLinkDash": { "type": "string", "minLength": 1 },
+        "dataLinkDash": { "type": "string", "minLength": 1, "pattern": "^\\d+(?:\\.\\d+)?(?: +\\d+(?:\\.\\d+)?)*$" },
         "roleLabelCase": { "enum": ["none", "upper"] },
         "appLabelCase": { "enum": ["none", "upper"] },
         "appLabelWeight": { "type": "integer", "minimum": 1, "maximum": 1000 },

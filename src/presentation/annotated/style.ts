@@ -101,7 +101,9 @@ export function annotatedConnectionKind(bo: AnnotatedBoLike, policy?: BusinessPo
       if (bo.sourceRef && bo.sourceRef.default === bo) return undefined;
       return "sequence";
     case "bpmn:Association":
-      if (policy?.classification.metadata && source && target) {
+      if (policy?.classification.metadata && source && target &&
+          annotatedKind(source, {}, policy) !== "application" &&
+          annotatedKind(target, {}, policy) !== "application") {
         const endpointKind = (end: AnnotatedBoLike): string => {
           switch (end.$type) {
             case "bpmn:CallActivity": return "call";

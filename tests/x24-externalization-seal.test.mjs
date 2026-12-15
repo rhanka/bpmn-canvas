@@ -1021,7 +1021,7 @@ function verifyR36(successor, pins, presentation) {
     assert.deepEqual(old, base, `${path}: presentation predecessor`);
     assert.notDeepEqual(current, old, `${path}: presentation successor changes bytes`);
     later.set(path, current);
-    if (path === stylePath && !pins.has(path)) assert.deepEqual(pinOf(path), current, `${path}: current presentation bytes`);
+    assert.deepEqual(pinOf(path), current, `${path}: current presentation bytes`);
   }
   assert.equal(expectedLater.size, 0, "all presentation successors are pinned");
   const historyPredecessors = new Map([
@@ -1168,12 +1168,16 @@ test("x24 seal: the reseal receipts chain the seals and record every changed fil
     assert.throws(() => verifyR36(edited, pins, presentation),
       error => error instanceof assert.AssertionError && error.message.includes(entry.path));
   }
-  for (const side of ["old", "new"]) {
-    const edited = structuredClone(presentation);
-    const entry = edited.supersedesFiles[0];
-    entry[side].sha256 = "0".repeat(64);
-    assert.throws(() => verifyR36(successor, pins, edited),
-      error => error instanceof assert.AssertionError && error.message.includes(entry.path));
+  for (const index of [0, ...["src/io/index.ts", "src/io/reference-sparx.ts"].map(path =>
+    presentation.supersedesFiles.findIndex(entry => entry.path === path))]) {
+    assert.ok(index >= 0, `presentation newcomer present at ${index}`);
+    for (const side of ["old", "new"]) {
+      const edited = structuredClone(presentation);
+      const entry = edited.supersedesFiles[index];
+      entry[side].sha256 = "0".repeat(64);
+      assert.throws(() => verifyR36(successor, pins, edited),
+        error => error instanceof assert.AssertionError && error.message.includes(entry.path));
+    }
   }
   verifyR36(successor, pins, presentation);
   for (const e of sealed) assert.ok(pins.has(e.repoPath), `${e.repoPath} sealed before or added`);

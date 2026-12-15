@@ -69,8 +69,26 @@ export function annotationRole(text: string | undefined, policy?: BusinessPolicy
   return matches[0];
 }
 
-export type ApplicationTokens = Pick<AnnotatedTokens, "appLabelCase" | "appLabelWeight">
-  & Partial<Pick<AnnotatedTokens, "dataLinkArrow" | "dataLinkDash" | "docLinkArrow" | "docLinkDash">>;
+export const PRESENTATION_TOKEN_FIELDS = [
+  "docLinkArrow", "dataLinkDash", "roleLabelCase", "appLabelCase", "appLabelWeight",
+  "gatewayLabelWeight", "branchLabelText", "branchLabelCase", "branchLabelWeight",
+] as const;
+
+export type ApplicationTokens = Partial<Pick<AnnotatedTokens,
+  "dataLinkArrow" | "docLinkDash" | (typeof PRESENTATION_TOKEN_FIELDS)[number]>>;
+
+/** True when the policy or resolved look enables a presentation feature introduced by this contract. */
+export function hasConfiguredPresentation(policy?: BusinessPolicy, tokens?: ApplicationTokens): boolean {
+  return Boolean(
+    policy?.presentation?.callMarker
+    || (tokens && PRESENTATION_TOKEN_FIELDS.some(field => tokens[field] !== undefined)),
+  );
+}
+
+/** Multi-application badge grouping requires both classification metadata and an explicit presentation feature. */
+export function groupsApplicationBadges(policy?: BusinessPolicy, tokens?: ApplicationTokens): boolean {
+  return Boolean(policy?.classification?.metadata && hasConfiguredPresentation(policy, tokens));
+}
 
 export interface RelationPaint {
   readonly arrow: "none" | "open" | "triangle-open" | "filled";
