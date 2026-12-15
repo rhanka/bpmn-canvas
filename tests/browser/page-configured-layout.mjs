@@ -92,16 +92,23 @@ window.configuredLayout = async () => {
       const identity = watched.length ? identityOf(modeler, captured, watched) : undefined;
       const geometry = capture(modeler, saved);
       const repeated = await h.autoLayout();
+      // Containment and identity are read straight after each history operation: the serialized
+      // XML cannot tell a restored owner from a copy, nor where a transferred lane came from.
       h.undo();
       const undone = await save();
+      const containmentUndone = containment(modeler);
+      const identityUndone = watched.length ? identityOf(modeler, captured, watched) : undefined;
       h.redo();
       const redone = await save();
+      const containmentRedone = containment(modeler);
+      const identityRedone = watched.length ? identityOf(modeler, captured, watched) : undefined;
       await modeler.importXML(saved, diagramIds?.[name] ?? selectDiagramIds?.[name]);
       const reopenedXml = await save();
       const reopened = capture(modeler, reopenedXml);
       const afterReopen = await h.autoLayout();
       result[name] = { first, geometry, before, saved, repeated, undone, redone, reopened, reopenedXml, afterReopen,
-        containment: { before: containmentBefore, saved: containmentAfter }, identity };
+        containment: { before: containmentBefore, saved: containmentAfter, undone: containmentUndone, redone: containmentRedone },
+        identity, identityUndone, identityRedone };
     } finally {
       h.destroy();
     }

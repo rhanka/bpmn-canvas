@@ -490,3 +490,78 @@ test("M2 normalization resolves document owners on both sides of a directed link
   assert.deepEqual([stored.source, stored.target], ["LX-D1", "LX-T"]);
   assert.equal(normalizeProcessDocument(doc, configured, "LX-Z"), false, "normalization is idempotent");
 });
+
+const edgeRoute = (doc, id) => {
+  const edge = doc.getElementById(id);
+  const waypoints = [...edge.getElementsByTagNameNS("http://www.omg.org/spec/DD/20100524/DI", "waypoint")]
+    .map(point => [point.getAttribute("x"), point.getAttribute("y")]);
+  return { source: edge.getAttribute("sourceElement"), target: edge.getAttribute("targetElement"), waypoints };
+};
+
+test("M3 normalization migrates a document whose only link the process owns", async () => {
+  const { diagram } = await import("./fixtures/configured-layout/fixture.mjs");
+  const { normalizeProcessDocument } = await import("../dist/internal/process-normalization.js");
+  const configured = normalizationPolicy();
+  const doc = new DOMParser().parseFromString(diagram({ external: false }), "application/xml");
+  // No companion and no collaboration-owned link: the document sits in the collaboration while the
+  // only link that depicts it belongs to the process, pointing the other way.
+  for (const id of ["LX-OtherPool", "LX-Other", "LX-D2", "LX-R2", "LX-R3", "LX-R4",
+    "LX-D2-DI", "LX-R2-DI", "LX-R3-DI", "LX-R4-DI"]) doc.getElementById(id).remove();
+  const document = doc.getElementById("LX-D1");
+  doc.getElementById("LX-Z").appendChild(document);
+  const link = doc.getElementById("LX-R1");
+  link.setAttribute("sourceRef", "LX-T");
+  link.setAttribute("targetRef", "LX-D1");
+  const edge = doc.getElementById("LX-R1-DI");
+  edge.setAttribute("sourceElement", "LX-T-DI");
+  edge.setAttribute("targetElement", "LX-D1-DI");
+  assert.equal(document.parentElement.id, "LX-Z", "the document starts in the collaboration");
+  assert.equal(link.parentElement.id, "LX-Main", "its only link belongs to the process");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z"), true);
+  assert.equal(document.parentElement.id, "LX-Main", "the document joins the process that owns its link");
+  assert.equal(doc.getElementById("LX-Z").getElementsByTagName("textAnnotation").length, 0);
+  assert.deepEqual([link.getAttribute("sourceRef"), link.getAttribute("targetRef")], ["LX-D1", "LX-T"]);
+  assert.deepEqual([edge.getAttribute("sourceElement"), edge.getAttribute("targetElement")],
+    ["LX-D1-DI", "LX-T-DI"], "the edge follows the reversed endpoints");
+  const companion = [...doc.getElementById("LX-Z").children].filter(el => el.localName === "participant").at(-1);
+  assert.ok(companion && companion.id !== "LX-MainPool", "the reconciled document earns a companion");
+  const [{ proc }] = parseProcesses(doc.documentElement.outerHTML, configured);
+  assert.ok(proc.companion, "the parsed process has a companion");
+  assert.deepEqual(proc.companion.nodes.map(node => node.label), ["LX-D1"]);
+  const stored = proc.connections.find(c => c.id === "LX-R1");
+  assert.equal(stored.kind, "document");
+  assert.deepEqual([stored.source, stored.target], ["LX-D1", "LX-T"]);
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z"), false, "normalization is idempotent");
+});
+
+test("M2 normalization keeps the route of a diagram that is not displayed", async () => {
+  const { diagram } = await import("./fixtures/configured-layout/fixture.mjs");
+  const { normalizeProcessDocument } = await import("../dist/internal/process-normalization.js");
+  const configured = normalizationPolicy();
+  const second = `<di:BPMNDiagram id="LX-SecondDiagram" xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"
+    ><di:BPMNPlane id="LX-SecondPlane" bpmnElement="LX-Z"
+    ><di:BPMNShape id="LX-T-Second-DI" bpmnElement="LX-T" isHorizontal="true"
+    ><dc:Bounds x="10" y="10" width="120" height="65"/></di:BPMNShape>
+    <di:BPMNShape id="LX-D1-Second-DI" bpmnElement="LX-D1" isHorizontal="true"
+    ><dc:Bounds x="200" y="10" width="120" height="65"/></di:BPMNShape>
+    <di:BPMNEdge id="LX-R1-Second-DI" bpmnElement="LX-R1"
+      sourceElement="LX-T-Second-DI" targetElement="LX-D1-Second-DI"
+    ><d:waypoint x="20" y="40"/><d:waypoint x="90" y="80"/><d:waypoint x="160" y="40"/></di:BPMNEdge>
+    </di:BPMNPlane></di:BPMNDiagram>`;
+  const source = diagram({ external: false })
+    .replace('id="LX-R1" sourceRef="LX-D1" targetRef="LX-T"', 'id="LX-R1" sourceRef="LX-T" targetRef="LX-D1"')
+    .replace("</definitions>", second + "</definitions>");
+  const doc = new DOMParser().parseFromString(source, "application/xml");
+  const shown = doc.getElementById("LX-R1-DI");
+  shown.setAttribute("sourceElement", "LX-T-DI");
+  shown.setAttribute("targetElement", "LX-D1-DI");
+  // Both planes depict the same collaboration and the same directed link, with distinct routes.
+  const hidden = edgeRoute(doc, "LX-R1-Second-DI");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-Diagram"), true);
+  assert.deepEqual([shown.getAttribute("sourceElement"), shown.getAttribute("targetElement")],
+    ["LX-D1-DI", "LX-T-DI"], "the displayed plane follows the reversed endpoints");
+  assert.deepEqual(edgeRoute(doc, "LX-R1-Second-DI"), hidden,
+    "the diagram that is not displayed keeps its own endpoints and route");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-Diagram"), false);
+});

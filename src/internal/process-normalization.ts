@@ -213,27 +213,34 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
     const hasReferenceRole = (annotation: Element): boolean =>
       annotationRole(children(annotation, "text")[0]?.textContent ?? "", policy)?.role === "document";
     const referencesOf = (owner: Element): Element[] => children(owner, "textAnnotation").filter(hasReferenceRole);
+    // A document and its link do not have to share an owner: a process-owned link can end on a
+    // collaboration-owned document and the other way round. Resolve the incident links of both
+    // owners before moving anything, so a document whose only link sits in the process still joins
+    // it, and move every artifact once.
+    const joined = (link: Element): boolean =>
+      processIds.has(link.getAttribute("sourceRef") ?? "") || processIds.has(link.getAttribute("targetRef") ?? "");
+    const incident = (annotation: Element): Element[] => [...children(collaboration, "association"), ...children(process, "association")]
+      .filter(link => link.getAttribute("sourceRef") === id(annotation) || link.getAttribute("targetRef") === id(annotation));
+    const moved = new Set<Element>();
     for (const annotation of referencesOf(collaboration)) {
-      const links = children(collaboration, "association").filter(link =>
-        link.getAttribute("sourceRef") === id(annotation) || link.getAttribute("targetRef") === id(annotation));
-      if (!links.length || !links.every(link =>
-        processIds.has(link.getAttribute("sourceRef") ?? "") || processIds.has(link.getAttribute("targetRef") ?? ""))) continue;
-      process.append(annotation, ...links);
-      movedArtifacts?.push(annotation, ...links);
+      const links = incident(annotation);
+      if (!links.length || !links.every(joined)) continue;
+      const stray = links.filter(link => link.parentElement === collaboration);
+      process.append(annotation, ...stray);
+      for (const artifact of [annotation, ...stray]) moved.add(artifact);
       changed = true;
     }
-    const documents = referencesOf(process);
-    // A document and its link do not have to share an owner: a process-owned document can keep its
-    // link in the collaboration. Resolve the document ids of both owners before deciding what links
-    // a document and where they belong.
-    const documentIds = new Set([...documents, ...referencesOf(collaboration)].map(id));
+    const documentIds = new Set([...referencesOf(process), ...referencesOf(collaboration)].map(id));
     for (const link of children(collaboration, "association")) {
       const ends = [link.getAttribute("sourceRef") ?? "", link.getAttribute("targetRef") ?? ""];
       if (!ends.some(end => documentIds.has(end)) || !ends.some(end => processIds.has(end))) continue;
       process.append(link);
-      movedArtifacts?.push(link);
+      moved.add(link);
       changed = true;
     }
+    // Companion eligibility follows the documents the process holds once both owners are reconciled.
+    const documents = referencesOf(process);
+    for (const artifact of moved) movedArtifacts?.push(artifact);
     const activities = new Set([...process.getElementsByTagNameNS(BPMN, "*")]
       .filter(element => ["task", "callActivity", "subProcess", "transaction", "adHocSubProcess"].includes(element.localName) ||
         element.localName.endsWith("Task")).map(id));
@@ -243,7 +250,9 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
       if (link.getAttribute("associationDirection") !== "One" || !documentIds.has(target) || !activities.has(source)) continue;
       link.setAttribute("sourceRef", target);
       link.setAttribute("targetRef", source);
-      for (const plane of diagramPlanes) {
+      // Only the plane of the diagram being displayed is written: another depiction keeps its own
+      // route and is reconciled when that diagram is opened.
+      for (const plane of shownPlanes) {
         for (const edge of [...plane.getElementsByTagNameNS(DI, "BPMNEdge")]) {
           if (edge.getAttribute("bpmnElement") !== id(link)) continue;
           const sourceDi = edge.getAttribute("sourceElement");

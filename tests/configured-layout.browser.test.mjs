@@ -503,6 +503,14 @@ test("M1 owner restoration adopts a lane that lives in another lane set", { time
       selectDiagramIds: { [name]: "LX-B-Diagram" }, policy: normalizedPolicy(), watch: { [name]: ["LX-B-a"] } });
   assert.deepEqual(run.identity["LX-B-a"], { count: 1, retained: true, claimed: true },
     "the restored owner is the imported lane, once, still owning its id");
+  assert.deepEqual(run.identityUndone["LX-B-a"], { count: 1, retained: true, claimed: true },
+    "undo keeps the imported lane and its id claim");
+  assert.deepEqual(run.identityRedone["LX-B-a"], { count: 1, retained: true, claimed: true },
+    "redo keeps the imported lane and its id claim");
+  assert.equal(run.containment.before["LX-B-a"], "LX-B-Lanes2");
+  assert.equal(run.containment.undone["LX-B-a"], "LX-B-Lanes2",
+    "one undo puts the lane back in the lane set it came from");
+  assert.equal(run.containment.redone["LX-B-a"], "LX-B-Lanes", "redo reapplies the transfer");
   const saved = new DOMParser().parseFromString(run.saved, "application/xml");
   const lanes = id => [...saved.getElementById(id).children].filter(el => el.localName === "lane").map(el => el.id);
   assert.deepEqual(lanes("LX-B-Lanes"), ["LX-B-a", "LX-B-z", "LX-B-m"]);
@@ -563,4 +571,55 @@ test("the reported change count covers owners that changed semantically", { time
   assert.ok(result[kept].first.changed > 0, JSON.stringify(result[kept].first));
   assert.deepEqual(result[restored].first.skipped, []);
   assert.equal(result[restored].first.changed, result[kept].first.changed);
+});
+
+test("the command reverses a directed link in the diagram it displays only", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  // The pending collaboration stores a directed link the other way round and is depicted twice, with
+  // distinct routes: switching to the second collaboration reverses the link in the plane that is
+  // shown and leaves the route of the other depiction alone.
+  const secondPlane = `<di:BPMNDiagram id="LX-B-Diagram2" xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"
+    ><di:BPMNPlane id="LX-B-Plane2" bpmnElement="LX-B-Z"
+    ><di:BPMNShape id="LX-B-T-Second-DI" bpmnElement="LX-B-T" isHorizontal="true"
+    ><dc:Bounds x="10" y="10" width="120" height="65"/></di:BPMNShape>
+    <di:BPMNShape id="LX-B-D1-Second-DI" bpmnElement="LX-B-D1" isHorizontal="true"
+    ><dc:Bounds x="200" y="10" width="120" height="65"/></di:BPMNShape>
+    <di:BPMNEdge id="LX-B-R1-Second-DI" bpmnElement="LX-B-R1"
+      sourceElement="LX-B-T-Second-DI" targetElement="LX-B-D1-Second-DI"
+    ><d:waypoint x="20" y="40"/><d:waypoint x="90" y="80"/><d:waypoint x="160" y="40"/></di:BPMNEdge>
+    </di:BPMNPlane></di:BPMNDiagram>`;
+  const pending = pendingDiagram({ external: false })
+    .replace('id="LX-B-R1" sourceRef="LX-B-D1" targetRef="LX-B-T"', 'id="LX-B-R1" sourceRef="LX-B-T" targetRef="LX-B-D1"')
+    .replace('id="LX-B-R1-DI" bpmnElement="LX-B-R1"',
+      'id="LX-B-R1-DI" bpmnElement="LX-B-R1" sourceElement="LX-B-T-DI" targetElement="LX-B-D1-DI"')
+    .replace("</definitions>", secondPlane + "</definitions>");
+  const name = "LX-B-SecondPlane";
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: withPending(pending) },
+      selectDiagramIds: { [name]: "LX-B-Diagram" }, policy: normalizedPolicy() });
+  const refs = (xml, id, attrs) => {
+    const element = new DOMParser().parseFromString(xml, "application/xml").getElementById(id);
+    assert.ok(element, id);
+    return attrs.map(attr => element.getAttribute(attr));
+  };
+  const route = (xml, id) => {
+    const element = new DOMParser().parseFromString(xml, "application/xml").getElementById(id);
+    return [...element.getElementsByTagNameNS("http://www.omg.org/spec/DD/20100524/DI", "waypoint")]
+      .map(point => [point.getAttribute("x"), point.getAttribute("y")]);
+  };
+  const endpoints = ["sourceRef", "targetRef"];
+  const diEndpoints = ["sourceElement", "targetElement"];
+  assert.deepEqual(refs(run.before, "LX-B-R1", endpoints), ["LX-B-T", "LX-B-D1"]);
+  assert.deepEqual(refs(run.saved, "LX-B-R1", endpoints), ["LX-B-D1", "LX-B-T"]);
+  assert.deepEqual(refs(run.saved, "LX-B-R1-DI", diEndpoints), ["LX-B-D1-DI", "LX-B-T-DI"],
+    "the displayed plane follows the reversed endpoints");
+  assert.deepEqual(refs(run.saved, "LX-B-R1-Second-DI", diEndpoints), ["LX-B-T-Second-DI", "LX-B-D1-Second-DI"],
+    "the diagram that is not displayed keeps its own endpoints");
+  assert.deepEqual(route(run.saved, "LX-B-R1-Second-DI"), [["20", "40"], ["90", "80"], ["160", "40"]],
+    "the diagram that is not displayed keeps its own route");
+  assert.deepEqual(run.first.skipped, []);
+  assert.equal(run.undone, run.before, "one undo restores the stored direction byte for byte");
+  assert.equal(run.redone, run.saved);
+  assert.equal(run.reopenedXml, run.saved);
 });

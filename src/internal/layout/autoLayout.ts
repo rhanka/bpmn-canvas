@@ -360,9 +360,9 @@ export class AutoLayoutHandler {
   }
 
   /**
-   * Reverses a directed association in the model, in every diagram that depicts it and, when the
-   * open diagram draws it, on the connection itself. The other diagrams keep their routes with the
-   * order of their ends reversed; the displayed one is re-routed by the same command.
+   * Reverses a directed association in the model and, when the open diagram draws it, on the
+   * connection itself and its DI. The other diagrams keep their own depictions: their DI belongs to
+   * a plane this command does not write.
    */
   private reverseAssociation(association: El): void {
     const [sourceRef, targetRef] = [association.get("sourceRef"), association.get("targetRef")];
@@ -372,14 +372,11 @@ export class AutoLayoutHandler {
     if (connection?.waypoints) [connection.source, connection.target] = [connection.target, connection.source];
     const root = getDi(this.bpmnjs.get("canvas").getRootElement());
     const activePlane = root?.$type === "bpmndi:BPMNPlane" ? root : root?.$parent;
-    for (const diagram of this.bpmnjs.getDefinitions().diagrams) {
-      for (const di of diagram.plane?.planeElement ?? []) {
-        if (di.bpmnElement !== association) continue;
-        const { sourceElement, targetElement } = di;
-        di.set("sourceElement", targetElement);
-        di.set("targetElement", sourceElement);
-        if (activePlane && di.$parent !== activePlane) di.set("waypoint", [...(di.get("waypoint") ?? [])].reverse());
-      }
+    for (const di of activePlane?.planeElement ?? []) {
+      if (di.bpmnElement !== association) continue;
+      const { sourceElement, targetElement } = di;
+      di.set("sourceElement", targetElement);
+      di.set("targetElement", sourceElement);
     }
   }
 
@@ -571,15 +568,16 @@ function restoreOwners(modeler: El, root: El, owners: OwnerShape[]): void {
         modeling.updateModdleProperties(parent, process, { laneSets: [...process.laneSets, set] });
       }
       const lanes = set.get("lanes");
-      // The process can already own the lane in another flat lane set: adopt that object so the
-      // containment reconciliation transfers it, instead of inserting a copy that reuses its id.
+      // The process can already own the lane in another flat lane set: adopt that object and leave
+      // the move to the containment delta, which records the lane set it came from, so one undo
+      // puts the parent back. A lane the model does not hold yet is inserted here.
       const stored = process.get("laneSets").flatMap((candidate: El) => candidate.get("lanes") ?? [])
         .find((lane: El) => lane.id === semantic.id);
       businessObject = stored ?? semantic;
-      if (!lanes.includes(businessObject)) {
+      if (!stored) {
         businessObject.$parent = set;
         modeling.updateModdleProperties(parent, set, { lanes: [businessObject, ...lanes] });
-      } else {
+      } else if (lanes.includes(stored)) {
         const docs = semantic.get("documentation");
         if (docs.map((doc: El) => doc.text).join("\n") !== businessObject.get("documentation").map((doc: El) => doc.text).join("\n")) {
           for (const doc of docs) doc.$parent = businessObject;
