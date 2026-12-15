@@ -564,4 +564,19 @@ test("M2 normalization keeps the route of a diagram that is not displayed", asyn
   assert.deepEqual(edgeRoute(doc, "LX-R1-Second-DI"), hidden,
     "the diagram that is not displayed keeps its own endpoints and route");
   assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-Diagram"), false);
+  // Opening the second depiction afterwards must reconcile its reversed DI endpoints independently
+  // of the semantic link, which is already canonical, while leaving the first plane intact.
+  const firstAfter = edgeRoute(doc, "LX-R1-DI");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-SecondDiagram"), true,
+    "normalizing the second depiction reconciles its stale DI endpoints");
+  assert.deepEqual(edgeRoute(doc, "LX-R1-Second-DI"), {
+    source: "LX-D1-Second-DI", target: "LX-T-Second-DI",
+    waypoints: [["160", "40"], ["90", "80"], ["20", "40"]],
+  }, "the second depiction swaps its endpoints and reverses its route");
+  assert.deepEqual(edgeRoute(doc, "LX-R1-DI"), firstAfter,
+    "reconciling the second depiction leaves the first plane intact");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-SecondDiagram"), false,
+    "the second depiction is stable once reconciled");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-Diagram"), false,
+    "the first depiction stays stable after switching back");
 });

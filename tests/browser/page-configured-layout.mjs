@@ -1,5 +1,5 @@
 import { createBpmnCanvas } from "../../dist/index.js";
-const { cases, diagrams, policy, removeLane, diagramIds, selectDiagramIds, watch } = window.__fixture;
+const { cases, diagrams, policy, removeLane, diagramIds, selectDiagramIds, secondDiagramIds, watch } = window.__fixture;
 
 function capture(modeler, xml) {
   const result = { shapes: {}, edges: {}, labels: {} };
@@ -106,9 +106,40 @@ window.configuredLayout = async () => {
       const reopenedXml = await save();
       const reopened = capture(modeler, reopenedXml);
       const afterReopen = await h.autoLayout();
+      let second;
+      if (secondDiagramIds?.[name]) {
+        const firstId = diagramIds?.[name] ?? selectDiagramIds?.[name];
+        const secondId = secondDiagramIds[name];
+        await h.selectDiagram(secondId);
+        const beforeSecond = await save();
+        const firstSecond = await h.autoLayout();
+        const savedSecond = await save();
+        const repeatedSecond = await h.autoLayout();
+        h.undo();
+        const undoneSecond = await save();
+        h.redo();
+        const redoneSecond = await save();
+        await h.selectDiagram(firstId);
+        const backToFirst = await h.autoLayout();
+        await modeler.importXML(savedSecond, secondId);
+        const reopenedSecondXml = await save();
+        const afterReopenSecond = await h.autoLayout();
+        await modeler.importXML(savedSecond, firstId);
+        const reopenedFirstXml = await save();
+        const afterReopenFirst = await h.autoLayout();
+        await modeler.importXML(saved, secondId);
+        const importedSecondXml = await save();
+        const afterImportSecond = await h.autoLayout();
+        second = {
+          before: beforeSecond, first: firstSecond, saved: savedSecond, repeated: repeatedSecond,
+          undone: undoneSecond, redone: redoneSecond, backToFirst,
+          reopenedSecondXml, afterReopenSecond, reopenedFirstXml, afterReopenFirst,
+          importedSecondXml, afterImportSecond,
+        };
+      }
       result[name] = { first, geometry, before, saved, repeated, undone, redone, reopened, reopenedXml, afterReopen,
         containment: { before: containmentBefore, saved: containmentAfter, undone: containmentUndone, redone: containmentRedone },
-        identity, identityUndone, identityRedone };
+        identity, identityUndone, identityRedone, second };
     } finally {
       h.destroy();
     }

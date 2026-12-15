@@ -244,29 +244,52 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
     const activities = new Set([...process.getElementsByTagNameNS(BPMN, "*")]
       .filter(element => ["task", "callActivity", "subProcess", "transaction", "adHocSubProcess"].includes(element.localName) ||
         element.localName.endsWith("Task")).map(id));
+    // Index the displayed plane's DI elements once so edge endpoints can be reconciled against the
+    // canonical semantic direction even when the semantic link was normalized in another depiction.
+    const shownDiRefs = new Map(shownPlanes.map(plane => [plane, new Map(
+      [...plane.getElementsByTagNameNS(DI, "*")].flatMap(el => {
+        const elId = id(el);
+        const ref = el.getAttribute("bpmnElement");
+        return elId && ref ? [[elId, ref] as const] : [];
+      }),
+    )]));
     for (const link of children(process, "association")) {
+      if (link.getAttribute("associationDirection") !== "One") continue;
       const source = link.getAttribute("sourceRef") ?? "";
       const target = link.getAttribute("targetRef") ?? "";
-      if (link.getAttribute("associationDirection") !== "One" || !documentIds.has(target) || !activities.has(source)) continue;
-      link.setAttribute("sourceRef", target);
-      link.setAttribute("targetRef", source);
+      const semanticReversed = documentIds.has(target) && activities.has(source);
+      if (!semanticReversed && !(documentIds.has(source) && activities.has(target))) continue;
+      const [canonicalSource, canonicalTarget] = semanticReversed ? [target, source] : [source, target];
+      if (semanticReversed) {
+        link.setAttribute("sourceRef", canonicalSource);
+        link.setAttribute("targetRef", canonicalTarget);
+        changed = true;
+      }
       // Only the plane of the diagram being displayed is written: another depiction keeps its own
-      // route and is reconciled when that diagram is opened.
+      // route and is reconciled independently when that diagram is opened.
       for (const plane of shownPlanes) {
+        const diRefs = shownDiRefs.get(plane)!;
         for (const edge of [...plane.getElementsByTagNameNS(DI, "BPMNEdge")]) {
           if (edge.getAttribute("bpmnElement") !== id(link)) continue;
           const sourceDi = edge.getAttribute("sourceElement");
           const targetDi = edge.getAttribute("targetElement");
-          if (targetDi === null) edge.removeAttribute("sourceElement");
-          else edge.setAttribute("sourceElement", targetDi);
-          if (sourceDi === null) edge.removeAttribute("targetElement");
-          else edge.setAttribute("targetElement", sourceDi);
+          const hasEnds = sourceDi !== null || targetDi !== null;
+          const diReversed = hasEnds &&
+            (sourceDi === null || diRefs.get(sourceDi) === canonicalTarget) &&
+            (targetDi === null || diRefs.get(targetDi) === canonicalSource);
+          if (!diReversed && (hasEnds || !semanticReversed)) continue;
+          if (hasEnds) {
+            if (targetDi === null) edge.removeAttribute("sourceElement");
+            else edge.setAttribute("sourceElement", targetDi);
+            if (sourceDi === null) edge.removeAttribute("targetElement");
+            else edge.setAttribute("targetElement", sourceDi);
+          }
           const waypoints = [...edge.getElementsByTagNameNS(DD, "waypoint")];
           const after = waypoints.at(-1)?.nextSibling ?? null;
           for (const waypoint of waypoints.reverse()) edge.insertBefore(waypoint, after);
+          changed = true;
         }
       }
-      changed = true;
     }
 
     if (participants.length > 2) continue;

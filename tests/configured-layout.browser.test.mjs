@@ -597,7 +597,8 @@ test("the command reverses a directed link in the diagram it displays only", { t
   const name = "LX-B-SecondPlane";
   const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
     { cases: [name], diagrams: { [name]: withPending(pending) },
-      selectDiagramIds: { [name]: "LX-B-Diagram" }, policy: normalizedPolicy() });
+      selectDiagramIds: { [name]: "LX-B-Diagram" }, secondDiagramIds: { [name]: "LX-B-Diagram2" },
+      policy: normalizedPolicy() });
   const refs = (xml, id, attrs) => {
     const element = new DOMParser().parseFromString(xml, "application/xml").getElementById(id);
     assert.ok(element, id);
@@ -622,4 +623,74 @@ test("the command reverses a directed link in the diagram it displays only", { t
   assert.equal(run.undone, run.before, "one undo restores the stored direction byte for byte");
   assert.equal(run.redone, run.saved);
   assert.equal(run.reopenedXml, run.saved);
+  // Switching A -> B reconciles the second plane's stale DI endpoints in an undoable command,
+  // counts the DI-only change, leaves A intact, and stabilizes both diagrams individually.
+  const { second } = run;
+  assert.equal(second.first.changed, 1, "DI-only reconciliation counts in the reported change count");
+  assert.deepEqual(refs(second.saved, "LX-B-R1", endpoints), ["LX-B-D1", "LX-B-T"]);
+  assert.deepEqual(refs(second.saved, "LX-B-R1-Second-DI", diEndpoints), ["LX-B-D1-Second-DI", "LX-B-T-Second-DI"],
+    "the second depiction reconciles its DI endpoints against the canonical model");
+  assert.deepEqual(route(second.saved, "LX-B-R1-Second-DI"), [["160", "40"], ["90", "80"], ["20", "40"]],
+    "the second depiction reverses its route to match");
+  assert.deepEqual(refs(second.saved, "LX-B-R1-DI", diEndpoints), ["LX-B-D1-DI", "LX-B-T-DI"],
+    "the first plane keeps its endpoints when the second is laid out");
+  assert.deepEqual(route(second.saved, "LX-B-R1-DI"), route(run.saved, "LX-B-R1-DI"),
+    "the first plane keeps its route when the second is laid out");
+  assert.equal(second.repeated.changed, 0, "a second layout on B reports no changes");
+  assert.equal(second.undone, second.before, "one undo restores B's stale DI byte for byte");
+  assert.equal(second.redone, second.saved, "redo reapplies B's DI reconciliation byte for byte");
+  assert.deepEqual(second.backToFirst, { changed: 0, skipped: [] }, "switching B -> A leaves A stable");
+  assert.equal(second.reopenedSecondXml, second.saved);
+  assert.equal(second.afterReopenSecond.changed, 0, "B is stable after reopening");
+  assert.equal(second.reopenedFirstXml, second.saved);
+  assert.deepEqual(second.afterReopenFirst, { changed: 0, skipped: [] }, "A is stable after reopening");
+  assert.deepEqual(refs(second.importedSecondXml, "LX-B-R1-Second-DI", diEndpoints), ["LX-B-D1-Second-DI", "LX-B-T-Second-DI"],
+    "reopening A's saved XML onto B reconciles B's DI at import");
+  assert.deepEqual(route(second.importedSecondXml, "LX-B-R1-Second-DI"), [["160", "40"], ["90", "80"], ["20", "40"]]);
+  assert.deepEqual(route(second.importedSecondXml, "LX-B-R1-DI"), route(run.saved, "LX-B-R1-DI"));
+  assert.equal(second.afterImportSecond.changed, 0, "laying out B after import-reconciliation reports no changes");
+});
+
+test("M2 documentation reconciliation preserves imported ID-bearing objects across execute, undo and redo", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  const parser = new DOMParser();
+  // Call activity carries an imported ID-bearing documentation entry and receives actor metadata
+  // after switching diagrams; a duplicate external lane carries an imported ID-bearing JSON
+  // documentation entry whose band marker is stripped in place.
+  const pending = pendingDiagram()
+    .replace("<flowNodeRef>LX-B-T</flowNodeRef></lane>", "<flowNodeRef>LX-B-T</flowNodeRef><flowNodeRef>LX-B-C1</flowNodeRef></lane>")
+    .replace("<flowNodeRef>LX-B-C1</flowNodeRef><flowNodeRef>LX-B-C2</flowNodeRef>", "<flowNodeRef>LX-B-C2</flowNodeRef>")
+    .replace('<callActivity id="LX-B-C1" name="External call"/>',
+      '<callActivity id="LX-B-C1" name="External call"><documentation id="LX-B-Doc">Existing documentation</documentation></callActivity>')
+    .replace("</laneSet>",
+      '<lane id="LX-B-Dup" name="LX-B-Dup"><documentation id="LX-B-DupDoc">{"lx":{"band":"LX-X","actor":"LX-Keep"}}</documentation></lane></laneSet>')
+    .replace("</di:BPMNPlane>",
+      '<di:BPMNShape id="LX-B-Dup-DI" bpmnElement="LX-B-Dup" isHorizontal="true"><dc:Bounds x="80" y="300" width="600" height="80"/></di:BPMNShape></di:BPMNPlane>');
+  const name = "LX-B-DocIdentity";
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: withPending(pending) },
+      selectDiagramIds: { [name]: "LX-B-Diagram" }, policy: normalizedPolicy(),
+      watch: { [name]: ["LX-B-Doc", "LX-B-DupDoc"] } });
+  for (const id of ["LX-B-Doc", "LX-B-DupDoc"]) {
+    assert.deepEqual(run.identity[id], { count: 1, retained: true, claimed: true },
+      `${id} retains its imported object and id claim after execute`);
+    assert.deepEqual(run.identityUndone[id], { count: 1, retained: true, claimed: true },
+      `${id} retains its imported object and id claim after undo`);
+    assert.deepEqual(run.identityRedone[id], { count: 1, retained: true, claimed: true },
+      `${id} retains its imported object and id claim after redo`);
+  }
+  const docs = (xml, id) => [...parser.parseFromString(xml, "application/xml").getElementById(id).children]
+    .filter(el => el.localName === "documentation").map(el => ({ id: el.getAttribute("id"), text: el.textContent }));
+  assert.deepEqual(docs(run.before, "LX-B-C1"), [{ id: "LX-B-Doc", text: "Existing documentation" }]);
+  assert.deepEqual(docs(run.saved, "LX-B-C1"), [
+    { id: null, text: '{"lx":{"actor":"LX-B-z"}}' },
+    { id: "LX-B-Doc", text: "Existing documentation" },
+  ]);
+  assert.deepEqual(docs(run.before, "LX-B-Dup"), [{ id: "LX-B-DupDoc", text: '{"lx":{"band":"LX-X","actor":"LX-Keep"}}' }]);
+  assert.deepEqual(docs(run.saved, "LX-B-Dup"), [{ id: "LX-B-DupDoc", text: '{"lx":{"actor":"LX-Keep"}}' }]);
+  assert.equal(run.undone, run.before, "one undo restores documentation collections and texts byte for byte");
+  assert.equal(run.redone, run.saved, "redo reapplies documentation changes byte for byte");
+  assert.deepEqual(run.first.skipped, []);
+  assert.deepEqual(run.repeated, { changed: 0, skipped: [] });
+  assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
 });
