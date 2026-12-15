@@ -999,10 +999,10 @@ function verifyR36(successor, pins, presentation) {
     }],
   ]);
   assert.equal(presentation.format, "r36-presentation-export/1");
-  assert.equal(presentation.baseCommit, "c719c764");
+  assert.equal(presentation.baseCommit, "b02c0a81");
   const predecessor = "docs/design/receipts/r36-model-geometry.json";
   assert.deepEqual(presentation.predecessor, {
-    path: predecessor, bytes: 2846, sha256: "f530bc8ca490cd3027a511d1e08b61023305f053463a45d9815fdd8bd691d536",
+    path: predecessor, bytes: 4271, sha256: "b70e865125867e668b6ae7ae702db5e1e06acdc4ae5c30c7666548f552bbdcfe",
   });
   assert.deepEqual(pinOf(predecessor), { bytes: presentation.predecessor.bytes, sha256: presentation.predecessor.sha256 });
   const later = new Map();

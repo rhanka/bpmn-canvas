@@ -1,10 +1,10 @@
 {
   "format": "r36-presentation-export/1",
-  "baseCommit": "c719c764",
+  "baseCommit": "b02c0a81",
   "predecessor": {
     "path": "docs/design/receipts/r36-model-geometry.json",
-    "bytes": 2846,
-    "sha256": "f530bc8ca490cd3027a511d1e08b61023305f053463a45d9815fdd8bd691d536"
+    "bytes": 4271,
+    "sha256": "b70e865125867e668b6ae7ae702db5e1e06acdc4ae5c30c7666548f552bbdcfe"
   },
   "supersedesFiles": [
     {
@@ -23,12 +23,12 @@
       "path": "docs/design/profile-externalization-scope.json",
       "reason": "Bind the rebuilt distribution and scope scan.",
       "old": {
-        "bytes": 2536437,
-        "sha256": "02c0852fad3b386bccca1dc46e8d05995d4ae5643c3c36a3feacc35a88cdc897"
+        "bytes": 2537131,
+        "sha256": "c691981bf7594430a299f0773b1db66710e2ce78a98fb0fd4c972ccf85f0c922"
       },
       "new": {
-        "bytes": 2536416,
-        "sha256": "30b6b95b7bb196d1783a5865916dd6eefea2d7bce3fa8c7e0bb0d8a8fa0188db"
+        "bytes": 2537102,
+        "sha256": "ad4ea95db79801beafedac0765087d855ef45c28d52141ef7647576a6b90eafa"
       }
     },
     {
@@ -36,11 +36,11 @@
       "reason": "Bind the regenerated scope for the existing verification.",
       "old": {
         "bytes": 1225,
-        "sha256": "fb85463d8a6a4049724d17bae38bb11330b107bd56206cd1766ebd5ccfb90cf9"
+        "sha256": "c366a491178c91dc146be4b742d0e7feded3e708ffb3dff4def948186b35b22e"
       },
       "new": {
         "bytes": 1225,
-        "sha256": "47cdab7c004c8be1f7969a8c23002c54756a7a9ff9fb50420aec23245cceeb0d"
+        "sha256": "d6d33fcd80f9e8d7d4a03d3a9d33f2818cd0c631475721c28c01a8576c944c6a"
       }
     },
     {
@@ -52,7 +52,7 @@
       },
       "new": {
         "bytes": 84496,
-        "sha256": "57274c8219172bb03fe076aa1d21bb29cfb09201913ff224105154501c49d8f8"
+        "sha256": "f08f078af60c1ced943a467aa9722bade9f32ff28923c529313e17c2079770eb"
       }
     },
     {
@@ -185,8 +185,8 @@
         "sha256": "91ad1dd3028d9af9bb7eed3c5910195d19045029c5c8909c73ca01175012e4a1"
       },
       "new": {
-        "bytes": 5560,
-        "sha256": "cda2beb72a0f06512f39ec5156058a93b77a44e26aad5145149d3198aabb0a86"
+        "bytes": 5547,
+        "sha256": "1c7e4a1818c19ae8e0464b1a0163a240ab23428ed12bb707d6b71f0512037ece"
       }
     },
     {

@@ -148,6 +148,26 @@ export interface WatermarkOptions {
   readonly license?: string;
 }
 
+/** One text style of the drawing engine: bpmn-js `TextRenderer` style fields. */
+export interface TextStyle {
+  readonly fontFamily: string;
+  readonly fontSize: number;
+  readonly fontWeight: string;
+  readonly lineHeight: number;
+}
+
+/**
+ * The text styles of the drawing engine, passed to bpmn-js as its `textRenderer` config before the document is
+ * imported, so the external label bounds computed at import and the drawing use the same styles. A field left out
+ * keeps the engine default. See `BpmnCanvasOptions.textRenderer`.
+ */
+export interface TextRendererOptions {
+  /** Style of the text inside its shape: task, sub-process, text annotation, collapsed pool. */
+  readonly defaultStyle?: Partial<TextStyle>;
+  /** Style of the labels placed outside their shape: event, gateway, sequence flow, data object. */
+  readonly externalStyle?: Partial<TextStyle>;
+}
+
 export interface BpmnCanvasOptions {
   readonly ioSetSelections?: Readonly<Record<string, string>>;
   readonly tokens?: Partial<AnnotatedTokens>;
@@ -165,6 +185,13 @@ export interface BpmnCanvasOptions {
   readonly recolorTokens?: Partial<AnnotatedTokens>;
   /** Look inputs for the `legend` profile. Missing keys fall back to its defaults, the reference Custom look. */
   readonly legendTokens?: Partial<LegendTokens>;
+  /**
+   * Text styles of the drawing engine, for a larger text everywhere. The look-token `fontSize`, when given, derives
+   * them: `defaultStyle.fontSize` is that size and `externalStyle.fontSize` one point less. A style given here wins
+   * field by field. Lane and pool titles are drawn two points above the default text. Without this option and
+   * without that size the drawing is untouched.
+   */
+  readonly textRenderer?: TextRendererOptions;
   /** Colours of the `colored` profile, same fields as the legend tokens. Only the keys given recolour; see the README. */
   readonly coloredTokens?: Partial<LegendTokens>;
   /** Palette layout: one column, two, or diagram-js default (`auto`, which switches on the available height). */
@@ -263,6 +290,8 @@ export interface RenderOptions {
   readonly recolorTokens?: Partial<AnnotatedTokens>;
   readonly legendTokens?: Partial<LegendTokens>;
   readonly coloredTokens?: Partial<LegendTokens>;
+  /** Text styles of the render, with the same derivation as `BpmnCanvasOptions.textRenderer`. */
+  readonly textRenderer?: TextRendererOptions;
   /** Diagrams whose SVG is smaller than this edge length in px are reported as `filtered-small` (default 20). */
   readonly minSize?: number;
   readonly signal?: AbortSignal;

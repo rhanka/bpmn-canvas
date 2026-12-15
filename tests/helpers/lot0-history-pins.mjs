@@ -73,8 +73,8 @@ export function b2SuccessorPin(path, previous) {
     assert.deepEqual({ bytes: previous.bytes, sha256: previous.sha256 }, entry.old, `${path} b2 phase 2 successor predecessor`);
     previous = entry.new;
   }
-  const presentation = JSON.parse(readFileSync(new URL("../../docs/design/receipts/r36-presentation-export.json", import.meta.url)));
-  const history = presentation.publishedHistoryFiles.find(entry => entry.path === path);
+  const geometry = JSON.parse(readFileSync(new URL("../../docs/design/receipts/r36-model-geometry.json", import.meta.url)));
+  const history = geometry.publishedHistoryFiles.find(entry => entry.path === path);
   if (!history) return previous;
   assert.deepEqual({ bytes: previous.bytes, sha256: previous.sha256 }, history.old, `${path} published history predecessor`);
   return history.new;

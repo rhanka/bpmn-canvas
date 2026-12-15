@@ -3,19 +3,6 @@
   "baseCommit": "dc99c7f5",
   "supersedesFiles": [
     {
-      "path": "tests/fixtures/layout-corpus/VERSION",
-      "reason": "Refresh the layout source digest for configured geometry while retaining the legacy corpus bytes.",
-      "producer": "tests/fixtures/layout-corpus/build.mjs",
-      "old": {
-        "bytes": 325,
-        "sha256": "90c9da33df6819204d0a595ecd616cc24487971ee08cd65a828ff9a3da6d93be"
-      },
-      "new": {
-        "bytes": 325,
-        "sha256": "91539768f22f6beb28a976f98477892934030b73a1939db22dfdc4cba0101b8f"
-      }
-    },
-    {
       "path": "docs/design/profile-externalization-scope.json",
       "reason": "Bind the rebuilt distribution members and selector locations.",
       "producer": "scripts/update-profile-scope.mjs",
@@ -24,8 +11,8 @@
         "sha256": "c1a72347d969b82449ad164b637d7a866be9fb1714cb7ec45ce65fac08d1fc5e"
       },
       "new": {
-        "bytes": 2536437,
-        "sha256": "02c0852fad3b386bccca1dc46e8d05995d4ae5643c3c36a3feacc35a88cdc897"
+        "bytes": 2537131,
+        "sha256": "c691981bf7594430a299f0773b1db66710e2ce78a98fb0fd4c972ccf85f0c922"
       }
     },
     {
@@ -37,7 +24,7 @@
       },
       "new": {
         "bytes": 1225,
-        "sha256": "fb85463d8a6a4049724d17bae38bb11330b107bd56206cd1766ebd5ccfb90cf9"
+        "sha256": "c366a491178c91dc146be4b742d0e7feded3e708ffb3dff4def948186b35b22e"
       }
     },
     {
@@ -50,6 +37,31 @@
       "new": {
         "bytes": 34028,
         "sha256": "cbf4c5249e75749b6e70477dfb3dbffb8daea4348584ae7e2f500e40aa3f9c14"
+      }
+    },
+    {
+      "path": "src/presentation/recolor/flat.ts",
+      "reason": "Record the text-size successor of the recolour renderer.",
+      "old": {
+        "bytes": 10789,
+        "sha256": "a3808d12f706d3014d56ccd3c56c2a20115f283e3f36bcef6c2dce0facbe83c7"
+      },
+      "new": {
+        "bytes": 11476,
+        "sha256": "0368a94fd335012afc44cd4a9c0e419adbed7fafa19229bd6b76f632e9256e63"
+      }
+    },
+    {
+      "path": "tests/fixtures/layout-corpus/VERSION",
+      "reason": "Refresh the layout source digest for configured geometry while retaining the legacy corpus bytes.",
+      "producer": "tests/fixtures/layout-corpus/build.mjs",
+      "old": {
+        "bytes": 325,
+        "sha256": "90c9da33df6819204d0a595ecd616cc24487971ee08cd65a828ff9a3da6d93be"
+      },
+      "new": {
+        "bytes": 325,
+        "sha256": "91539768f22f6beb28a976f98477892934030b73a1939db22dfdc4cba0101b8f"
       }
     },
     {
@@ -77,6 +89,41 @@
       "verification": "tests/configured-layout.browser.test.mjs",
       "bytes": 11718,
       "sha256": "2d41c8df36732e60c7559215915b0f3389b08a45e90d1ee037f9a9d3ad653ea2"
+    }
+  ],
+  "publishedHistoryFiles": [
+    {
+      "path": "tests/helpers/lot0-history-pins.mjs",
+      "old": {
+        "bytes": 5160,
+        "sha256": "91ad1dd3028d9af9bb7eed3c5910195d19045029c5c8909c73ca01175012e4a1"
+      },
+      "new": {
+        "bytes": 5547,
+        "sha256": "1c7e4a1818c19ae8e0464b1a0163a240ab23428ed12bb707d6b71f0512037ece"
+      }
+    },
+    {
+      "path": "tests/lot0-squash-readiness.test.mjs",
+      "old": {
+        "bytes": 6351,
+        "sha256": "910dca0e1a8ba1e5df785d98b8788a0bd2c7239b6ff8560747d3944a23ad42af"
+      },
+      "new": {
+        "bytes": 6513,
+        "sha256": "da5004be352577ffe69de609179912e5ab79a7b1d6a02e0576dc2ffa5bee19e8"
+      }
+    },
+    {
+      "path": "tests/test-history-guard.test.mjs",
+      "old": {
+        "bytes": 33480,
+        "sha256": "d03c4554265e05008598756104c0fca122b831ad7b8937ba28f3378108d39f9c"
+      },
+      "new": {
+        "bytes": 33539,
+        "sha256": "61d1c8ac66002b0f944e71cfee42c9e6fb0505bdb5d2e93ee258728816294a96"
+      }
     }
   ]
 }
