@@ -3,6 +3,19 @@
   "baseCommit": "dc99c7f5",
   "supersedesFiles": [
     {
+      "path": "tests/fixtures/layout-corpus/VERSION",
+      "reason": "Refresh the layout source digest for configured geometry while retaining the legacy corpus bytes.",
+      "producer": "tests/fixtures/layout-corpus/build.mjs",
+      "old": {
+        "bytes": 325,
+        "sha256": "90c9da33df6819204d0a595ecd616cc24487971ee08cd65a828ff9a3da6d93be"
+      },
+      "new": {
+        "bytes": 325,
+        "sha256": "6fea7740358524aae528a866fce2637ece4d1ff9930bea68605575357cca51a5"
+      }
+    },
+    {
       "path": "docs/design/profile-externalization-scope.json",
       "reason": "Bind the rebuilt distribution members and selector locations.",
       "producer": "scripts/update-profile-scope.mjs",
@@ -11,8 +24,8 @@
         "sha256": "c1a72347d969b82449ad164b637d7a866be9fb1714cb7ec45ce65fac08d1fc5e"
       },
       "new": {
-        "bytes": 2537131,
-        "sha256": "c691981bf7594430a299f0773b1db66710e2ce78a98fb0fd4c972ccf85f0c922"
+        "bytes": 2537499,
+        "sha256": "c4f38a602f840fb0ac542daf27285d65cfc2bcf413261edbe997bbba9ab9b5d0"
       }
     },
     {
@@ -24,7 +37,7 @@
       },
       "new": {
         "bytes": 1225,
-        "sha256": "c366a491178c91dc146be4b742d0e7feded3e708ffb3dff4def948186b35b22e"
+        "sha256": "206dfed9baed3a84b1be4541587ff1f2af6939a95ffacf2879f4b18624fdb872"
       }
     },
     {
@@ -35,33 +48,8 @@
         "sha256": "a030875512c43bdc20e678c6ff0ef235f1186e7a02029c5ec22cf5a7af047fe5"
       },
       "new": {
-        "bytes": 34028,
-        "sha256": "cbf4c5249e75749b6e70477dfb3dbffb8daea4348584ae7e2f500e40aa3f9c14"
-      }
-    },
-    {
-      "path": "src/presentation/recolor/flat.ts",
-      "reason": "Record the text-size successor of the recolour renderer.",
-      "old": {
-        "bytes": 10789,
-        "sha256": "a3808d12f706d3014d56ccd3c56c2a20115f283e3f36bcef6c2dce0facbe83c7"
-      },
-      "new": {
-        "bytes": 11476,
-        "sha256": "0368a94fd335012afc44cd4a9c0e419adbed7fafa19229bd6b76f632e9256e63"
-      }
-    },
-    {
-      "path": "tests/fixtures/layout-corpus/VERSION",
-      "reason": "Refresh the layout source digest for configured geometry while retaining the legacy corpus bytes.",
-      "producer": "tests/fixtures/layout-corpus/build.mjs",
-      "old": {
-        "bytes": 325,
-        "sha256": "90c9da33df6819204d0a595ecd616cc24487971ee08cd65a828ff9a3da6d93be"
-      },
-      "new": {
-        "bytes": 325,
-        "sha256": "91539768f22f6beb28a976f98477892934030b73a1939db22dfdc4cba0101b8f"
+        "bytes": 35792,
+        "sha256": "c65601b0271aa6ecce1565c0d1da13b2706601bca3a56823ed55b2d16e04e79c"
       }
     },
     {
@@ -74,6 +62,18 @@
       "new": {
         "bytes": 79683,
         "sha256": "567310cde30ab0e86b013506d3d0cd5f9e0af5368e846ae0c21967e4dda74331"
+      }
+    },
+    {
+      "path": "src/presentation/recolor/flat.ts",
+      "reason": "Record the text-size successor of the recolour renderer.",
+      "old": {
+        "bytes": 10789,
+        "sha256": "a3808d12f706d3014d56ccd3c56c2a20115f283e3f36bcef6c2dce0facbe83c7"
+      },
+      "new": {
+        "bytes": 11476,
+        "sha256": "0368a94fd335012afc44cd4a9c0e419adbed7fafa19229bd6b76f632e9256e63"
       }
     }
   ],

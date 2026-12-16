@@ -1,3 +1,4 @@
+import { validateLayoutPolicyFields } from "./policy-admission.js";
 import { selectLook } from "./legacy-policy.js";
 import type { BusinessPolicy } from "./business-policy.js";
 import { ProfileContractError } from "../profile/canonical.js";
@@ -78,6 +79,7 @@ export function loadViewer(): Promise<ViewerCtor> {
 }
 
 export async function loadProfile(id: ProfileId, tokens?: Partial<AnnotatedTokens>, options: ProfileOptions = {}, businessPolicy?: BusinessPolicy): Promise<ProfileDefinition> {
+  validateLayoutPolicyFields(businessPolicy);
   const request = { ...(id ? { look: id } : {}), tokens, options };
   const selection = selectLook(request, businessPolicy);
   if (selection.status === "refused") throw new ProfileContractError(selection.code);
