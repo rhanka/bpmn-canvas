@@ -98,7 +98,7 @@
  },
  "rescan": {
   "lexicon": "lexicon.json",
-  "zeroListEntries": ["LX-MK-1", "LX-MK-2", "LX-MK-3", "LX-MK-4", "LX-MK-5", "LX-DS-1", "LX-DS-2", "LX-DS-3", "LX-DS-4", "LX-MT-1", "LX-MT-2", "LX-MT-3", "LX-MT-4", "LX-AT-1", "LX-PR-3", "LX-ES-2", "LX-TH-6", "LX-PV-1", "LX-BR-1", "LX-EN-1", "LX-TV-2"],
+  "zeroListEntries": ["LX-MK-1", "LX-MK-2", "LX-MK-3", "LX-MK-4", "LX-MK-5", "LX-DS-1", "LX-DS-2", "LX-DS-3", "LX-DS-4", "LX-MT-1", "LX-MT-2", "LX-MT-3", "LX-MT-4", "LX-AT-1", "LX-ES-2", "LX-TH-6", "LX-PV-1", "LX-BR-1", "LX-EN-1", "LX-TV-2"],
   "zeroListScope": "every member of the actual pack list (npm pack --dry-run --json --ignore-scripts) and every tracked file under src/",
   "zeroListExceptionKinds": [
    { "kind": "third-party-notice", "entries": ["LX-MT-1"], "rowDisposition": "retain-notice", "rowStatus": "retained-notice", "fields": ["license", "reason"], "baseRows": ["I-0144", "I-0145", "I-0146", "I-0147", "I-0424"], "reason": "required third-party notice of the metrics data (DESIGN.md:836, 874)" },

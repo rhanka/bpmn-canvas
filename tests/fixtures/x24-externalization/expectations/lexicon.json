@@ -1679,11 +1679,11 @@
     {
      "type": "brand",
      "extraHashes": [
-      "a3e22cb4caff99dd72506ba8a770fd6bd838b0e2870f7cbb18ad896755625174"
+      "e51a156a96947fb7f3099300e74818de3d082936bcf4a9b4d2a83dea2fd593f7"
      ]
     }
    ],
-   "extraHashesSource": "conductor brand-hash union (12 hashes), minus the 11 hashes already in tests/helpers/brand.mjs"
+   "extraHashesSource": "conductor brand-hash union (9 hashes), minus the 8 names already in tests/helpers/brand.mjs"
   },
   {
    "id": "LX-EN-1",

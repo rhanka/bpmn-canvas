@@ -1,0 +1,545 @@
+{
+  "classPrefix": "legend-",
+  "policy": {
+    "policyVersion": "1",
+    "id": "legend-built-in",
+    "classification": {
+      "annotationRoles": [
+        {
+          "role": "document",
+          "prefix": "[Doc]",
+          "trim": "ecma262-2024-start",
+          "labelCase": "none"
+        },
+        {
+          "role": "application",
+          "prefix": "[App]",
+          "trim": "ecma262-2024-start",
+          "labelCase": "none"
+        }
+      ],
+      "insertSeparator": " "
+    },
+    "attachment": {
+      "applicationHost": {
+        "type": "bpmn:Activity",
+        "mode": "assignable"
+      },
+      "nonActivityHost": "preserve-report"
+    },
+    "metrics": {
+      "id": "legend-metrics-afm",
+      "unit": "per-mille-em",
+      "firstCodePoint": 32,
+      "regular": [
+        278,
+        278,
+        355,
+        556,
+        556,
+        889,
+        667,
+        191,
+        333,
+        333,
+        389,
+        584,
+        278,
+        333,
+        278,
+        278,
+        556,
+        556,
+        556,
+        556,
+        556,
+        556,
+        556,
+        556,
+        556,
+        556,
+        278,
+        278,
+        584,
+        584,
+        584,
+        556,
+        1015,
+        667,
+        667,
+        722,
+        722,
+        667,
+        611,
+        778,
+        722,
+        278,
+        500,
+        667,
+        556,
+        833,
+        722,
+        778,
+        667,
+        778,
+        722,
+        667,
+        611,
+        722,
+        667,
+        944,
+        667,
+        667,
+        611,
+        278,
+        278,
+        278,
+        469,
+        556,
+        333,
+        556,
+        556,
+        500,
+        556,
+        556,
+        278,
+        556,
+        556,
+        222,
+        222,
+        500,
+        222,
+        833,
+        556,
+        556,
+        556,
+        556,
+        333,
+        500,
+        278,
+        556,
+        500,
+        722,
+        500,
+        500,
+        500,
+        334,
+        260,
+        334,
+        584
+      ],
+      "bold": [
+        278,
+        333,
+        474,
+        556,
+        556,
+        889,
+        722,
+        238,
+        333,
+        333,
+        389,
+        584,
+        278,
+        333,
+        278,
+        278,
+        556,
+        556,
+        556,
+        556,
+        556,
+        556,
+        556,
+        556,
+        556,
+        556,
+        333,
+        333,
+        584,
+        584,
+        584,
+        611,
+        975,
+        722,
+        722,
+        722,
+        722,
+        667,
+        611,
+        778,
+        722,
+        278,
+        556,
+        722,
+        611,
+        833,
+        722,
+        778,
+        667,
+        778,
+        722,
+        667,
+        611,
+        722,
+        667,
+        944,
+        667,
+        667,
+        611,
+        333,
+        278,
+        333,
+        584,
+        556,
+        333,
+        556,
+        611,
+        556,
+        611,
+        556,
+        333,
+        611,
+        611,
+        278,
+        278,
+        556,
+        278,
+        889,
+        611,
+        611,
+        611,
+        611,
+        389,
+        556,
+        333,
+        611,
+        556,
+        778,
+        556,
+        556,
+        500,
+        389,
+        280,
+        389,
+        584
+      ],
+      "fallback": 556,
+      "lineHeight": 1.2,
+      "aliases": [],
+      "license": "Adobe PostScript AFM advance widths of the regular and bold faces, ASCII-only extraction (licenses/Adobe-AFM-readme.txt)",
+      "attribution": "Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated. All Rights Reserved (licenses/Adobe-AFM-copyright.txt)"
+    },
+    "navigation": {
+      "mode": "legacy-default"
+    },
+    "presentation": {
+      "looks": [
+        {
+          "alias": "legend",
+          "renderer": "annotated",
+          "flat": false,
+          "palette": "annotated",
+          "paletteFloor": 112,
+          "markerSelectors": [
+            "[data-marker='process-icon']",
+            "[data-marker='sub-process']"
+          ],
+          "tokens": {
+            "fontFamily": "system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
+            "fontSize": 12,
+            "strokeWidth": 1,
+            "stroke": "#000000",
+            "fill": "#ffffff",
+            "text": "#000000",
+            "labelText": "#22242a",
+            "headerText": "#595959",
+            "flow": "#000000",
+            "link": "#b85450",
+            "docLink": "#b85450",
+            "docLinkDash": "5 5",
+            "dataLinkArrow": false,
+            "taskLine": "#000000",
+            "taskFill": "#f6f1ea",
+            "taskFillEnd": "#ECE2D4",
+            "eventLine": "#000000",
+            "eventFill": "#E27676",
+            "gatewayLine": "#000000",
+            "gatewayFill": "#60BE89",
+            "poolLine": "#000000",
+            "poolFill": "#eee7df",
+            "laneLine": "#000000",
+            "laneFill": "#f6f6f6",
+            "laneHeaderFill": "#ffffff",
+            "externalLine": "#000000",
+            "externalFill": "#ffff99",
+            "docLine": "#000000",
+            "docFill": "#ffe599",
+            "dataLine": "#000000",
+            "dataFill": "#f6f1ea",
+            "appLine": "#000000",
+            "appFill": "#99ffff"
+          }
+        }
+      ],
+      "layout": {
+        "poolHeader": 30,
+        "laneHeader": 30,
+        "minLaneHeight": 200,
+        "channel": 26,
+        "fontSize": 12,
+        "labelFontSize": 11,
+        "nodeSizes": [
+          {
+            "kind": "task",
+            "width": 120,
+            "height": 80
+          },
+          {
+            "kind": "subprocess",
+            "width": 120,
+            "height": 80
+          },
+          {
+            "kind": "call",
+            "width": 108,
+            "height": 62
+          },
+          {
+            "kind": "gateway",
+            "width": 50,
+            "height": 50
+          },
+          {
+            "kind": "start",
+            "width": 50,
+            "height": 50
+          },
+          {
+            "kind": "end",
+            "width": 50,
+            "height": 50
+          },
+          {
+            "kind": "event",
+            "width": 50,
+            "height": 50
+          },
+          {
+            "kind": "object-in",
+            "width": 40,
+            "height": 50
+          },
+          {
+            "kind": "object-out",
+            "width": 40,
+            "height": 50
+          },
+          {
+            "kind": "port-in",
+            "width": 40,
+            "height": 50
+          },
+          {
+            "kind": "port-out",
+            "width": 40,
+            "height": 50
+          },
+          {
+            "kind": "document",
+            "width": 110,
+            "height": 50
+          }
+        ],
+        "labelMaxWidth": {
+          "event": 120,
+          "item": 100
+        },
+        "appBadge": {
+          "minWidth": 80,
+          "height": 30,
+          "overlap": 10,
+          "chrome": 31,
+          "margin": 10,
+          "gap": 4,
+          "font": 12,
+          "linkInset": 20
+        },
+        "document": {
+          "width": 120,
+          "minHeight": 50,
+          "band": 15,
+          "textTop": 20,
+          "waveTop": 0.74,
+          "padX": 6,
+          "padBottom": 4
+        },
+        "laneHeaderWidth": 40,
+        "poolStrip": 30
+      },
+      "exportStyles": {
+        "drawio": {
+          "pool": "swimlane;horizontal=0;startSize=30;",
+          "lane": "swimlane;horizontal=0;startSize=30;",
+          "start": "shape=mxgraph.bpmn.event;outline=standard;symbol=general;",
+          "end": "shape=mxgraph.bpmn.event;outline=end;symbol=general;",
+          "task": "shape=mxgraph.bpmn.task;taskMarker=abstract;",
+          "subprocess": "shape=mxgraph.bpmn.task;taskMarker=abstract;isLoopSub=1;",
+          "gatewayBase": "shape=mxgraph.bpmn.gateway2;gwType=",
+          "external": "shape=mxgraph.bpmn.task;taskMarker=abstract;strokeWidth=3;",
+          "application": "shape=note;",
+          "document": "shape=note;",
+          "item": "shape=mxgraph.bpmn.data;",
+          "edgeHead": "",
+          "flowTail": "",
+          "linkTail": "dashed=1;",
+          "event": "shape=mxgraph.bpmn.event;outline=catching;symbol=general;",
+          "poolHeaderWidth": 40,
+          "dx": 0,
+          "dy": 0,
+          "appBand": 10
+        },
+        "decode": {
+          "associationIdSuffix": "_attachment",
+          "kinds": [
+            {
+              "match": [
+                {
+                  "key": "shape",
+                  "value": "note"
+                }
+              ],
+              "kind": "textAnnotation"
+            }
+          ],
+          "roles": []
+        }
+      },
+      "palette": {
+        "entries": [
+          {
+            "id": "legend.start",
+            "title": "Start",
+            "bpmnType": "bpmn:StartEvent",
+            "group": "events",
+            "icon": "bpmn-icon-start-event-none"
+          },
+          {
+            "id": "legend.end",
+            "title": "End",
+            "bpmnType": "bpmn:EndEvent",
+            "group": "events",
+            "icon": "bpmn-icon-end-event-none"
+          },
+          {
+            "id": "legend.intermediate-event",
+            "title": "Intermediate event",
+            "bpmnType": "bpmn:IntermediateThrowEvent",
+            "group": "events",
+            "icon": "bpmn-icon-intermediate-event-none"
+          },
+          {
+            "id": "legend.task",
+            "title": "Task",
+            "bpmnType": "bpmn:Task",
+            "group": "activities",
+            "icon": "bpmn-icon-task"
+          },
+          {
+            "id": "legend.subprocess",
+            "title": "Sub-process (collapsed)",
+            "bpmnType": "bpmn:SubProcess",
+            "group": "activities",
+            "icon": "bpmn-icon-subprocess-collapsed",
+            "collapsed": true
+          },
+          {
+            "id": "legend.external-process",
+            "title": "External process",
+            "bpmnType": "bpmn:CallActivity",
+            "group": "activities",
+            "icon": "bpmn-icon-call-activity"
+          },
+          {
+            "id": "legend.gateway-or",
+            "title": "Gateway OR",
+            "bpmnType": "bpmn:ExclusiveGateway",
+            "group": "gateways",
+            "icon": "bpmn-icon-gateway-xor"
+          },
+          {
+            "id": "legend.gateway-and",
+            "title": "Gateway AND",
+            "bpmnType": "bpmn:ParallelGateway",
+            "group": "gateways",
+            "icon": "bpmn-icon-gateway-parallel"
+          },
+          {
+            "id": "legend.data-input",
+            "title": "Task input",
+            "bpmnType": "bpmn:DataObjectReference",
+            "group": "data",
+            "icon": "bpmn-icon-data-object",
+            "initialName": "Input"
+          },
+          {
+            "id": "legend.data-output",
+            "title": "Task output",
+            "bpmnType": "bpmn:DataObjectReference",
+            "group": "data",
+            "icon": "bpmn-icon-data-object",
+            "initialName": "Output"
+          },
+          {
+            "id": "legend.external-input",
+            "title": "External input",
+            "bpmnType": "bpmn:DataInput",
+            "group": "data",
+            "icon": "bpmn-icon-data-input",
+            "initialName": "External input"
+          },
+          {
+            "id": "legend.process-output",
+            "title": "Process output",
+            "bpmnType": "bpmn:DataOutput",
+            "group": "data",
+            "icon": "bpmn-icon-data-output",
+            "initialName": "Process output"
+          },
+          {
+            "id": "legend.document",
+            "title": "Document reference",
+            "bpmnType": "bpmn:TextAnnotation",
+            "group": "annotations",
+            "icon": "bpmn-icon-text-annotation",
+            "initialRole": "document"
+          },
+          {
+            "id": "legend.application",
+            "title": "Application",
+            "bpmnType": "bpmn:TextAnnotation",
+            "group": "annotations",
+            "icon": "bpmn-icon-text-annotation",
+            "initialRole": "application"
+          },
+          {
+            "id": "legend.lane",
+            "title": "Lane",
+            "bpmnType": "bpmn:Lane",
+            "group": "structure",
+            "icon": "bpmn-icon-lane-insert-below"
+          },
+          {
+            "id": "legend.sequence-flow",
+            "title": "Sequence flow",
+            "bpmnType": "bpmn:SequenceFlow",
+            "group": "flows",
+            "icon": "bpmn-icon-connection-multi",
+            "tool": "connect"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.1 (unreleased)
+
+- Added: the built-in `legend` profile. `renderDiagrams(xml, { profile: "legend" })` and
+  `createBpmnCanvas(host, { profile: "legend", xml })` draw the 0.3 legend look with no `businessPolicy`:
+  its palette, text metrics, swimlane layout, palette entries, export styles and class names. The live
+  canvas carries the 0.3 `legend-*` class names and defs ids as it draws, and every SVG exported from it
+  carries them too, each `url(#…)` and `href="#…"` reference resolved. The package palette CSS styles both
+  class families; its marker hit-area rules stay inside the canvas. `tokens`/`textRenderer` apply on top,
+  `legendTokens` stays a deprecated alias of `tokens`, and an injected `businessPolicy` still wins. The data
+  ships as `policy/reference-look.json`.
+- Changed: the look data ships the generic notation vocabulary as 0.3.0 did, the `[App]` and `[Doc]`
+  annotation tags and the palette titles included. Only company, brand and product names were neutralised;
+  colours and generic tags are not names.
+
 ## 0.4.0
 
 Compatibility data is injected instead of shipped; see `docs/migration-0.3-to-0.4.md`.

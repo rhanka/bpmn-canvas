@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { brandHashesSha256, brandTokens, hashOf } from "./helpers/brand.mjs";
 
 test("should pin the shared union of brand hashes", () => {
-  assert.equal(brandHashesSha256, "a3e22cb4caff99dd72506ba8a770fd6bd838b0e2870f7cbb18ad896755625174");
+  assert.equal(brandHashesSha256, "e51a156a96947fb7f3099300e74818de3d082936bcf4a9b4d2a83dea2fd593f7");
 });
 
 test("should detect synthetic single words through extra hashes", () => {

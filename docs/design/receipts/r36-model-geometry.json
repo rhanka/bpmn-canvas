@@ -3,19 +3,6 @@
   "baseCommit": "dc99c7f5",
   "supersedesFiles": [
     {
-      "path": "tests/fixtures/layout-corpus/VERSION",
-      "reason": "Refresh the layout source digest for configured geometry while retaining the legacy corpus bytes.",
-      "producer": "tests/fixtures/layout-corpus/build.mjs",
-      "old": {
-        "bytes": 325,
-        "sha256": "90c9da33df6819204d0a595ecd616cc24487971ee08cd65a828ff9a3da6d93be"
-      },
-      "new": {
-        "bytes": 325,
-        "sha256": "6fea7740358524aae528a866fce2637ece4d1ff9930bea68605575357cca51a5"
-      }
-    },
-    {
       "path": "docs/design/profile-externalization-scope.json",
       "reason": "Bind the rebuilt distribution members and selector locations.",
       "producer": "scripts/update-profile-scope.mjs",
@@ -24,8 +11,8 @@
         "sha256": "c1a72347d969b82449ad164b637d7a866be9fb1714cb7ec45ce65fac08d1fc5e"
       },
       "new": {
-        "bytes": 2537499,
-        "sha256": "c4f38a602f840fb0ac542daf27285d65cfc2bcf413261edbe997bbba9ab9b5d0"
+        "bytes": 2640881,
+        "sha256": "c3718aec9bd21d5b86657b8e8073a7694aee247149a7ff7cec5e847f486e743a"
       }
     },
     {
@@ -37,7 +24,7 @@
       },
       "new": {
         "bytes": 1225,
-        "sha256": "206dfed9baed3a84b1be4541587ff1f2af6939a95ffacf2879f4b18624fdb872"
+        "sha256": "a2d1215212c6fb7a106ca974b67dd5ad83b0dee21abd7af811ba45fc14d09788"
       }
     },
     {
@@ -53,18 +40,6 @@
       }
     },
     {
-      "path": "tests/x24-externalization-seal.test.mjs",
-      "reason": "Verify the R36 successor while preserving the earlier receipt chain.",
-      "old": {
-        "bytes": 77054,
-        "sha256": "313cd8a0340eef84285440df0ce7e3c81c74491fd6a15f18c4992160ad4f0613"
-      },
-      "new": {
-        "bytes": 79683,
-        "sha256": "567310cde30ab0e86b013506d3d0cd5f9e0af5368e846ae0c21967e4dda74331"
-      }
-    },
-    {
       "path": "src/presentation/recolor/flat.ts",
       "reason": "Record the text-size successor of the recolour renderer.",
       "old": {
@@ -74,6 +49,31 @@
       "new": {
         "bytes": 11476,
         "sha256": "0368a94fd335012afc44cd4a9c0e419adbed7fafa19229bd6b76f632e9256e63"
+      }
+    },
+    {
+      "path": "tests/fixtures/layout-corpus/VERSION",
+      "reason": "Refresh the layout source digest for configured geometry while retaining the legacy corpus bytes.",
+      "producer": "tests/fixtures/layout-corpus/build.mjs",
+      "old": {
+        "bytes": 325,
+        "sha256": "90c9da33df6819204d0a595ecd616cc24487971ee08cd65a828ff9a3da6d93be"
+      },
+      "new": {
+        "bytes": 325,
+        "sha256": "6fea7740358524aae528a866fce2637ece4d1ff9930bea68605575357cca51a5"
+      }
+    },
+    {
+      "path": "tests/x24-externalization-seal.test.mjs",
+      "reason": "Verify the R36 successor while preserving the earlier receipt chain.",
+      "old": {
+        "bytes": 77054,
+        "sha256": "313cd8a0340eef84285440df0ce7e3c81c74491fd6a15f18c4992160ad4f0613"
+      },
+      "new": {
+        "bytes": 79774,
+        "sha256": "fb37e5b494da263b2495f9ea7e27b28c554df26badb6dbeb126e707cca0a4356"
       }
     }
   ],
@@ -92,6 +92,17 @@
     }
   ],
   "publishedHistoryFiles": [
+    {
+      "path": "tests/helpers/brand.mjs",
+      "old": {
+        "bytes": 2131,
+        "sha256": "5469c034bbc39bf89c7758e0974a29c96205d149da06b816485f468be7bb9c87"
+      },
+      "new": {
+        "bytes": 2080,
+        "sha256": "1203ee4ebdb1bdd15bd80e1f48a6e3e72026d6b1ae52560bb25f97657250bf23"
+      }
+    },
     {
       "path": "tests/helpers/lot0-history-pins.mjs",
       "old": {
@@ -112,6 +123,17 @@
       "new": {
         "bytes": 6513,
         "sha256": "da5004be352577ffe69de609179912e5ab79a7b1d6a02e0576dc2ffa5bee19e8"
+      }
+    },
+    {
+      "path": "tests/package-shape.test.mjs",
+      "old": {
+        "bytes": 11486,
+        "sha256": "4505d8cacbb03c1a011811aa0ab792ad01971e7e45acf9bf779273f4029a53d4"
+      },
+      "new": {
+        "bytes": 11636,
+        "sha256": "a672e552f74e9b3cba7bef3867208e9639f1811c52ecb3cd455ef07862625aba"
       }
     },
     {
