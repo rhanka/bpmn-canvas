@@ -4,10 +4,23 @@
 import data from "../../policy/reference-look.json" with { type: "json" };
 import type { BusinessPolicy } from "./business-policy.js";
 
+/**
+ * Freezes `value` and everything below it. The shipped policy is one object every default resolution of
+ * `profile` hands out, two canvases of one page included: a shallow freeze would let a caller rewrite a token
+ * table and change every later drawing in the realm.
+ */
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
+  }
+  return value;
+}
+
 /** The look the restored 0.3 profile draws with when the caller injects no `businessPolicy`. */
 // The policy schema allows a policy without codec facts (this one carries none); the TypeScript view of an
 // injected policy still lists them, so the data crosses the type through `unknown`.
-export const BUILTIN_LOOK: BusinessPolicy = Object.freeze(data.policy as unknown as BusinessPolicy);
+export const BUILTIN_LOOK: BusinessPolicy = deepFreeze(data.policy as unknown as BusinessPolicy);
 
 /** The class prefix the restored look gives its shapes; the 0.3 names are a published surface. */
 export const BUILTIN_CLASS_PREFIX: string = data.classPrefix;

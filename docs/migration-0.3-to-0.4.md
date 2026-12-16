@@ -48,12 +48,14 @@ caller data; use `annotated.<action>` to get the package icons.
 One row of this table no longer applies to the legend look: its palette, token tables, metrics, layout,
 palette entries, export styles, DOM classes and resolver are shipped again as data
 (`policy/reference-look.json`, see `policy/NOTES.md`) and `profile: "legend"` resolves them with no
-`businessPolicy`. The class names are the 0.3 `legend-*` names, in the SVG that `renderDiagrams` returns
-(and in `viewer.saveSVG()`) and in the live canvas: every shape the legend look draws takes them as it is
-drawn, and the package palette CSS styles both that family and the `annotated-*` one. The annotation role
-names, the metric font name and the decode rule for the foreign stencil shape are not restored (banned
-identifiers), so an injected policy that needs those keeps supplying them. Every other row applies
-unchanged, including the `annotated-*` category names of a caller-injected look.
+`businessPolicy`. The class names and the defs ids (the arrow markers, the task gradient) are the 0.3
+`legend-*` names, in the SVG that `renderDiagrams` returns, in the live canvas and in every SVG exported from
+it (`viewer.saveSVG()`): every shape the legend look draws takes them as it is drawn, the references to those
+defs follow them, and the package palette CSS styles both that class family and the `annotated-*` one, with
+its marker hit-area rules staying inside the canvas. The annotation role names, the metric font name and the
+decode rule for the foreign stencil shape are not restored (banned identifiers), so an injected policy that
+needs those keeps supplying them.
+Every other row applies unchanged, including the `annotated-*` category names of a caller-injected look.
 
 ## 4. The legacy adapter
 

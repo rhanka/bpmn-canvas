@@ -10,10 +10,17 @@
 //     whose inline style already carries the rule, so the drawing is the same);
 // (d) the [App]/[Doc] annotation tags draw exactly what the published 0.3.0 package draws, same run: the tag
 //     prefixes the annotation data, the linked one badges its activity, neither tag appears in the drawing;
-// (e) the LIVE canvas (createBpmnCanvas) carries the 0.3 `legend-*` class names as well, and a real click on
-//     a marker hit area still reaches it and is reported as a marker click;
+// (e) the LIVE canvas (createBpmnCanvas) carries the 0.3 `legend-*` class names and defs ids as well, an
+//     export from it (`modeler.saveSVG()`) carries them too with every reference resolved, and a real click
+//     on a marker hit area still reaches it and is reported as a marker click;
 // (f) the text-size option works on top of it: every drawn size grows by the same 3 px the fixture look
-//     grows by, the strings stay the same once line wrapping is ignored, and the restored classes stay.
+//     grows by, the strings stay the same once line wrapping is ignored, and the restored classes stay;
+// (g) the saved-SVG rewrite gives `href` and `xlink:href` fragments the look ids as well, so no reference to
+//     a renamed def can dangle;
+// (h) the built-in data is frozen through, so a consumer cannot change the shared default between two
+//     resolutions of `profile: "legend"`;
+// (i) the palette CSS styles a marker hit area inside the canvas only: a host element carrying the same
+//     attribute keeps the host's own styling.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -26,6 +33,7 @@ const { validateBusinessPolicy } = await import(root + "dist/index.js");
 const { BUILTIN_LOOK, BUILTIN_CLASS_PREFIX, claimsProfile } = await import(root + "dist/internal/builtin-look.js");
 const { selectLook } = await import(root + "dist/internal/legacy-policy.js");
 const { tokensFromOptions } = await import(root + "dist/internal/engine.js");
+const { withLookClasses } = await import(root + "dist/internal/look-classes.js");
 
 /** The saved SVG without what changes from one run to the next, and without the one attribute 0.4 adds. */
 const stable = (svg) =>
@@ -114,14 +122,61 @@ test("the parity reference is the package 0.3.0 published", () => {
   assert.equal(`${published.name}@${published.version}`, "@sentropic/bpmn-canvas@0.3.0");
 });
 
+test("the saved-SVG rewrite gives every reference to a renamed def the look ids", () => {
+  const svg = [
+    "<defs>",
+    '<marker id="bc1x-annotated-arrow"><path d="M0 0"/></marker>',
+    '<linearGradient id="bc1x-annotated-task-gradient"><stop offset="0"/></linearGradient>',
+    "</defs>",
+    '<use href="#bc1x-annotated-arrow"/>',
+    '<a xlink:href="#bc1x-annotated-task-gradient"/>',
+    '<rect fill="url(#bc1x-annotated-task-gradient)"/>',
+    "<rect fill=\"url('#bc1x-annotated-task-gradient')\"/>",
+    '<g data-element-id="Task_1" id="Task_1"/>',
+    '<use href="#Task_1"/>',
+  ].join("");
+  const named = withLookClasses(svg, "legend-", "bc1x");
+  assert.match(named, /<marker id="bc1x-legend-arrow">/, "the def id takes the look prefix");
+  assert.match(named, /<linearGradient id="bc1x-legend-task-gradient">/, "so does the gradient");
+  assert.match(named, /<use href="#bc1x-legend-arrow"\/>/, "an href fragment follows its def");
+  assert.match(named, /xlink:href="#bc1x-legend-task-gradient"/, "so does an xlink:href one");
+  assert.match(named, /fill="url\(#bc1x-legend-task-gradient\)"/, "so does a url() reference");
+  assert.match(named, /fill="url\('#bc1x-legend-task-gradient'\)"/, "quoted or not");
+  assert.match(named, /<g data-element-id="Task_1" id="Task_1"\/>/, "an element id outside the instance prefix is untouched");
+  assert.match(named, /<use href="#Task_1"\/>/, "so is a fragment on it");
+  assert.ok(!named.includes("-annotated-"), "no module id is left behind");
+  assert.equal(withLookClasses(svg, "annotated-", "bc1x"), svg, "the module family names no look");
+  assert.equal(withLookClasses(svg, undefined, "bc1x"), svg, "a look without a prefix names nothing");
+});
+
+test("the shared built-in look cannot be changed by a consumer", () => {
+  const looks = BUILTIN_LOOK.presentation.looks;
+  assert.equal(Object.isFrozen(looks[0].tokens), true, "the token table is frozen through");
+  assert.equal(Object.isFrozen(BUILTIN_LOOK.presentation.palette.entries), true, "so is the palette table");
+  let refused = false;
+  try {
+    looks[0].tokens.taskFill = "#000000";
+  } catch {
+    refused = true;
+  }
+  assert.equal(refused, true, "the assignment is refused");
+  assert.equal(looks[0].tokens.taskFill, "#f6f1ea", "the shipped fill is untouched");
+  assert.throws(() => BUILTIN_LOOK.presentation.palette.entries.push({ id: "extra" }), "the palette cannot grow");
+  const later = selectLook({ look: "legend", classPrefix: BUILTIN_CLASS_PREFIX }, BUILTIN_LOOK);
+  assert.equal(later.status, "ok");
+  assert.equal(later.tokens.taskFill, "#f6f1ea", "a later default resolution keeps the shipped look");
+});
+
 test("the restored drawing in a real browser", { timeout: 300000 }, async (t) => {
   const { result } = await runInBrowser(root + "tests/browser/page-legend-builtin.mjs", "legend-builtin", async (page) => {
     const rendered = await page.evaluate(() => window.runBuiltInLook());
     await page.evaluate(() => window.mountLive());
     const live = await page.evaluate(() => window.liveShape());
+    const exported = await page.evaluate(() => window.liveExport());
+    const markerStyles = await page.evaluate(() => window.markerStyles());
     const { x, y, width, height } = live.markerElement.box;
     await page.mouse.click(Math.round(x + width / 2), Math.round(y + height / 2));
-    return { ...rendered, live, clicks: await page.evaluate(() => window.liveClicks()) };
+    return { ...rendered, live, exported, markerStyles, clicks: await page.evaluate(() => window.liveClicks()) };
   });
   const drawn = drawings([...result.base.b10, ...result.base.c40]);
   const reference = drawings([...result.published.b10, ...result.published.c40]);
@@ -159,6 +214,27 @@ test("the restored drawing in a real browser", { timeout: 300000 }, async (t) =>
     const click = result.clicks.at(-1);
     assert.equal(click.marker, true, "a click on the marker is reported as a marker click");
     assert.equal(click.type, "bpmn:SubProcess");
+  });
+
+  await t.test("an export from the live canvas carries the look ids, and every reference resolves", () => {
+    const svg = result.exported;
+    const ids = [...svg.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+    const unique = new Set(ids);
+    assert.deepEqual([...unique], ids, "every def is written once, whatever the number of shapes");
+    assert.ok(!svg.includes("-annotated-"), "no module id or reference leaks into the export");
+    assert.match(svg, /id="bc[a-z0-9]+-legend-task-gradient"/, "the gradient def takes the look id");
+    assert.match(svg, /id="bc[a-z0-9]+-legend-arrow"/, "so does the arrow def");
+    assert.match(svg, /fill: url\((['"]?)#bc[a-z0-9]+-legend-task-gradient\1\)/, "the task body references the renamed gradient");
+    assert.match(svg, /marker-end: url\((['"]?)#bc[a-z0-9]+-legend-arrow\1\)/, "the flow references the renamed marker");
+    const references = [...svg.matchAll(/url\((['"]?)#([^)'"]+)\1\)/g)].map((m) => m[2]).concat([...svg.matchAll(/(?:xlink:)?href="#([^"]+)"/g)].map((m) => m[1]));
+    for (const target of references) assert.ok(unique.has(target), `reference #${target} has a target`);
+  });
+
+  await t.test("the palette CSS styles a marker hit area inside the canvas only", () => {
+    assert.equal(result.markerStyles.inside.cursor, "pointer", "the in-canvas marker keeps its pointer cursor");
+    assert.equal(result.markerStyles.inside.pointerEvents, "all", "the in-canvas marker keeps its hit area");
+    assert.notEqual(result.markerStyles.outside.cursor, "pointer", "a host element with the attribute gets no pointer cursor");
+    assert.notEqual(result.markerStyles.outside.pointerEvents, "all", "a host element with the attribute gets no hit area");
   });
 
   await t.test("the text-size option grows every drawn size by the same 3 px", () => {
