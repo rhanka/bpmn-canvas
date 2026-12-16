@@ -695,17 +695,20 @@ test("M2 documentation reconciliation preserves imported ID-bearing objects acro
   assert.deepEqual(run.afterReopen, { changed: 0, skipped: [] });
 });
 
-test("M1 switching diagrams reconciles active-plane waypoints without explicit DI endpoints", { timeout: 120000 }, async () => {
+test("M1 switching diagrams reconciles endpoint-free DI of overlapping shapes across execute, undo, redo and reopen", { timeout: 120000 }, async () => {
   const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  // The second depiction stacks the document and the activity on the same bounds: the stored route
+  // runs from the activity's bottom edge to the document's top edge, so both endpoint distances of
+  // the reconciliation tie and the direction of the route cannot be read from the geometry.
   const secondPlane = `<di:BPMNDiagram id="LX-B-Diagram2" xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI"
     xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"
     ><di:BPMNPlane id="LX-B-Plane2" bpmnElement="LX-B-Z"
     ><di:BPMNShape id="LX-B-T-Second-DI" bpmnElement="LX-B-T" isHorizontal="true"
     ><dc:Bounds x="10" y="10" width="120" height="65"/></di:BPMNShape>
     <di:BPMNShape id="LX-B-D1-Second-DI" bpmnElement="LX-B-D1" isHorizontal="true"
-    ><dc:Bounds x="200" y="10" width="120" height="65"/></di:BPMNShape>
+    ><dc:Bounds x="10" y="10" width="120" height="65"/></di:BPMNShape>
     <di:BPMNEdge id="LX-B-R1-Second-DI" bpmnElement="LX-B-R1"
-    ><d:waypoint x="130" y="40"/><d:waypoint x="165" y="80"/><d:waypoint x="200" y="40"/></di:BPMNEdge>
+    ><d:waypoint x="70" y="75"/><d:waypoint x="70" y="10"/></di:BPMNEdge>
     </di:BPMNPlane></di:BPMNDiagram>`;
   const pending = pendingDiagram({ external: false })
     .replace('id="LX-B-R1" sourceRef="LX-B-D1" targetRef="LX-B-T"', 'id="LX-B-R1" sourceRef="LX-B-T" targetRef="LX-B-D1"')
@@ -730,18 +733,20 @@ test("M1 switching diagrams reconciles active-plane waypoints without explicit D
   assert.deepEqual(refs(run.before, "LX-B-R1", endpoints), ["LX-B-T", "LX-B-D1"]);
   assert.deepEqual(refs(run.saved, "LX-B-R1", endpoints), ["LX-B-D1", "LX-B-T"]);
   assert.deepEqual(refs(run.saved, "LX-B-R1-Second-DI", diEndpoints), [null, null]);
-  assert.deepEqual(route(run.saved, "LX-B-R1-Second-DI"), [["130", "40"], ["165", "80"], ["200", "40"]],
-    "the diagram that is not displayed keeps its own task-to-document route");
+  assert.deepEqual(route(run.saved, "LX-B-R1-Second-DI"), [["70", "75"], ["70", "10"]],
+    "the diagram that is not displayed keeps its own reversed task-to-document route");
   assert.deepEqual(run.first.skipped, []);
   assert.equal(run.undone, run.before);
   assert.equal(run.redone, run.saved);
   assert.equal(run.reopenedXml, run.saved);
   const { second } = run;
+  assert.deepEqual(route(second.before, "LX-B-R1-Second-DI"), [["70", "75"], ["70", "10"]],
+    "the second depiction starts from the stored reversed route");
   assert.equal(second.first.changed, 1, "DI-only waypoint reconciliation counts in the reported change count");
   assert.deepEqual(refs(second.saved, "LX-B-R1", endpoints), ["LX-B-D1", "LX-B-T"]);
   assert.deepEqual(refs(second.saved, "LX-B-R1-Second-DI", diEndpoints), [null, null]);
-  assert.deepEqual(route(second.saved, "LX-B-R1-Second-DI"), [["200", "40"], ["165", "80"], ["130", "40"]],
-    "the second depiction reverses its task-to-document route against endpoint bounds");
+  assert.deepEqual(route(second.saved, "LX-B-R1-Second-DI"), [["70", "75"], ["15", "10"]],
+    "the tied route is rerouted from the document's docking edge to the activity's");
   assert.deepEqual(route(second.saved, "LX-B-R1-DI"), route(run.saved, "LX-B-R1-DI"),
     "the first plane keeps its route when the second is laid out");
   assert.equal(second.repeated.changed, 0, "a second layout on B reports no changes");
@@ -752,8 +757,8 @@ test("M1 switching diagrams reconciles active-plane waypoints without explicit D
   assert.equal(second.afterReopenSecond.changed, 0, "B is stable after reopening");
   assert.equal(second.reopenedFirstXml, second.saved);
   assert.deepEqual(second.afterReopenFirst, { changed: 0, skipped: [] }, "A is stable after reopening");
-  assert.deepEqual(route(second.importedSecondXml, "LX-B-R1-Second-DI"), [["200", "40"], ["165", "80"], ["130", "40"]],
-    "reopening A's saved XML onto B reconciles B's waypoints at import");
+  assert.deepEqual(route(second.importedSecondXml, "LX-B-R1-Second-DI"), [["70", "75"], ["15", "10"]],
+    "reopening A's saved XML onto B reroutes B's active edge at import");
   assert.deepEqual(route(second.importedSecondXml, "LX-B-R1-DI"), route(run.saved, "LX-B-R1-DI"));
   assert.equal(second.afterImportSecond.changed, 0, "laying out B after import-reconciliation reports no changes");
 });

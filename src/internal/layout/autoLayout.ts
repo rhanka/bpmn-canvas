@@ -173,6 +173,8 @@ type DiSaved = {
   diWaypoints?: El[];
 };
 type DocumentationEdit = { entry: El; text: string | undefined };
+/** One active-plane association edge whose waypoints the normalizer replaced, with its new route. */
+type DiReroute = { di: El; points: Array<{ x: number; y: number }> };
 /** One moddle collection the normalized document owns: participant order, lane order, lane membership or documentation. */
 type SemanticChange = { owner: El; property: string; value: El[]; textEdits?: DocumentationEdit[] };
 type SemanticSaved = {
@@ -192,6 +194,7 @@ type Context = {
   semantics?: SemanticChange[];
   reversals?: El[];
   diReversals?: El[];
+  diReroutes?: DiReroute[];
   diSaved?: DiSaved[];
   semanticSaved?: SemanticSaved[];
 };
@@ -228,10 +231,10 @@ function matchLaneSet(liveProcess: El | undefined, projectedSet: El | undefined)
 /**
  * Normalization deltas of the displayed collaboration between the normalized projection and the
  * live model: participant order, lane containment, lane membership, documentation, the semantic
- * endpoint direction of directed links and the active plane's DI direction. Only owners that
- * already exist live are reported; the ones the command creates are reconciled by `restoreOwners`.
+ * endpoint direction of directed links and the active plane's DI direction and routes. Only owners
+ * that already exist live are reported; the ones the command creates are reconciled by `restoreOwners`.
  */
-function normalizationChanges(projected: El, live: El, collaborationId: string, diagramId?: string): { changes: SemanticChange[]; reversals: El[]; diReversals: El[] } {
+function normalizationChanges(projected: El, live: El, collaborationId: string, diagramId?: string): { changes: SemanticChange[]; reversals: El[]; diReversals: El[]; diReroutes: DiReroute[] } {
   const projectedById = businessObjectsById(projected);
   const liveById = businessObjectsById(live);
   const source = projectedById.get(collaborationId);
@@ -239,7 +242,8 @@ function normalizationChanges(projected: El, live: El, collaborationId: string, 
   const changes: SemanticChange[] = [];
   const reversals: El[] = [];
   const diReversals: El[] = [];
-  if (!source || !target) return { changes, reversals, diReversals };
+  const diReroutes: DiReroute[] = [];
+  if (!source || !target) return { changes, reversals, diReversals, diReroutes };
   const reorder = (owner: El | undefined, property: string, values: El[]): void => {
     if (!owner) return;
     const desired = values.map(value => liveById.get(value.id)).filter(Boolean);
@@ -384,12 +388,19 @@ function normalizationChanges(projected: El, live: El, collaborationId: string, 
     const endsSwapped = (pSrc !== lSrc || pTgt !== lTgt) && pSrc === lTgt && pTgt === lSrc;
     const pPts: El[] = projectedEdge.waypoint ?? [];
     const lPts: El[] = liveEdge.waypoint ?? [];
-    const waypointsFlipped = !lSrc && !lTgt && pPts.length >= 2 && pPts.length === lPts.length &&
+    const endpointFree = !lSrc && !lTgt;
+    const waypointsFlipped = endpointFree && pPts.length >= 2 && pPts.length === lPts.length &&
       pPts.every((pt, i) => samePoint(pt, lPts[lPts.length - 1 - i])) &&
       pPts.some((pt, i) => !samePoint(pt, lPts[i]));
     if (endsSwapped || waypointsFlipped) diReversals.push(liveEdge);
+    // A route the normalizer replaced rather than reversed (tied endpoint distances resolved from
+    // the docking edges) carries geometry the layout does not route for an endpoint-free edge.
+    else if (endpointFree && pPts.length >= 2 && lPts.length >= 2 &&
+      (pPts.length !== lPts.length || pPts.some((pt, i) => !samePoint(pt, lPts[i])))) {
+      diReroutes.push({ di: liveEdge, points: pPts.map(pt => ({ x: pt.x, y: pt.y })) });
+    }
   }
-  return { changes, reversals, diReversals };
+  return { changes, reversals, diReversals, diReroutes };
 }
 
 /**
@@ -397,10 +408,11 @@ function normalizationChanges(projected: El, live: El, collaborationId: string, 
  * that restores owners cannot count differently from one that only lays them out.
  */
 function changedOwners(changes: LayoutChange[], artifactMoves: ArtifactMove[], semantics: SemanticChange[] = [],
-  reversals: El[] = [], owners: OwnerShape[] = [], diReversals: El[] = []): number {
+  reversals: El[] = [], owners: OwnerShape[] = [], diReversals: El[] = [], diReroutes: DiReroute[] = []): number {
   return new Set<unknown>([...changes.map(change => ownerId(change.element)),
     ...artifactMoves.map(move => move.artifact.id), ...semantics.map(change => change.owner.id ?? change.owner),
     ...reversals.map(el => el.id), ...diReversals.map(di => di.bpmnElement?.id ?? di.id),
+    ...diReroutes.map(({ di }) => di.bpmnElement?.id ?? di.id),
     ...owners.map(owner => owner.semantic.id)]).size;
 }
 
@@ -493,6 +505,20 @@ export class AutoLayoutHandler {
       if (diWaypoints?.length) di.set("waypoint", [...diWaypoints].reverse());
       if (waypoints?.length) connection.waypoints = [...waypoints].reverse();
     }
+    // Routes the normalizer replaced are written like the endpoint reversals: one undo step.
+    for (const { di, points } of context.diReroutes ?? []) {
+      const connection = di.bpmnElement?.id ? this.registry.get(di.bpmnElement.id) : undefined;
+      diSaved.push({
+        di,
+        sourceElement: di.get("sourceElement"),
+        targetElement: di.get("targetElement"),
+        connection,
+        waypoints: connection?.waypoints,
+        diWaypoints: di.get("waypoint"),
+      });
+      di.set("waypoint", points.map(({ x, y }) => this.moddle.create("dc:Point", { x, y })));
+      if (connection?.waypoints) connection.waypoints = points.map(({ x, y }) => ({ x, y }));
+    }
     context.diSaved = diSaved;
     // Normalization deltas of the displayed collaboration, applied before the geometry so the
     // saved semantics already agree with the bands the pools were laid out in.
@@ -565,6 +591,7 @@ export class AutoLayoutHandler {
       ...(context.semantics ?? []).map(change => change.owner),
       ...(context.reversals ?? []),
       ...(context.diReversals ?? []).map(di => di.bpmnElement).filter(Boolean),
+      ...(context.diReroutes ?? []).map(({ di }) => di.bpmnElement).filter(Boolean),
     ]
       .map(owner => (owner.id ? this.registry.get(owner.id) : undefined))
       .filter((element: El) => element && element.parent);
@@ -856,17 +883,17 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
     // The deltas are committed even when every owner already exists, so an imported document that
     // was normalized in another diagram agrees with the bands it is laid out in. They are read when
     // the command runs, after the owners it restores are live, so those collections are compared too.
-    const deltas = (): { changes: SemanticChange[]; reversals: El[]; diReversals: El[] } => projected === undefined
-      ? { changes: [], reversals: [], diReversals: [] }
+    const deltas = (): { changes: SemanticChange[]; reversals: El[]; diReversals: El[]; diReroutes: DiReroute[] } => projected === undefined
+      ? { changes: [], reversals: [], diReversals: [], diReroutes: [] }
       : normalizationChanges(projected.root, this.bpmnjs.getDefinitions(), projected.collaboration, diagramId);
     const finish = () => {
       const missing: string[] = [];
       const changes = layouts.flatMap(({ participant, lay }) =>
         layoutChanges(registry, participant, lay, missing, this.businessPolicy));
-      const { changes: semantics, reversals, diReversals } = deltas();
+      const { changes: semantics, reversals, diReversals, diReroutes } = deltas();
       return {
-        ...this.layoutResult(registry, changes, missing, configured, artifactMoves, semantics, reversals, diReversals),
-        semantics, reversals, diReversals,
+        ...this.layoutResult(registry, changes, missing, configured, artifactMoves, semantics, reversals, diReversals, diReroutes),
+        semantics, reversals, diReversals, diReroutes,
       };
     };
     if (owners.length) {
@@ -878,27 +905,29 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
           restoreOwners(this.bpmnjs, activeRoot, owners);
           const result = finish();
           skipped = result.skipped;
-          const { effective, reroute, semantics, reversals, diReversals } = result;
+          const { effective, reroute, semantics, reversals, diReversals, diReroutes } = result;
           context.changes = effective;
           context.reroute = reroute;
           context.semantics = semantics;
           context.reversals = reversals;
           context.diReversals = diReversals;
+          context.diReroutes = diReroutes;
         },
       };
       this.commandStack.execute(COMMAND, context);
       return {
-        changed: changedOwners(context.changes, artifactMoves, context.semantics, context.reversals, owners, context.diReversals),
+        changed: changedOwners(context.changes, artifactMoves, context.semantics, context.reversals, owners,
+          context.diReversals, context.diReroutes),
         skipped,
       };
     }
-    const { effective, reroute, changed, skipped, semantics, reversals, diReversals } = finish();
-    if (effective.length || artifactMoves.length || semantics.length || reversals.length || diReversals.length)
-      this.commandStack.execute(COMMAND, { changes: effective, reroute, artifactMoves, semantics, reversals, diReversals });
+    const { effective, reroute, changed, skipped, semantics, reversals, diReversals, diReroutes } = finish();
+    if (effective.length || artifactMoves.length || semantics.length || reversals.length || diReversals.length || diReroutes.length)
+      this.commandStack.execute(COMMAND, { changes: effective, reroute, artifactMoves, semantics, reversals, diReversals, diReroutes });
     return { changed, skipped };
   }
 
-  private layoutResult(registry: El, changes: LayoutChange[], missing: string[], configured: boolean, artifactMoves: ArtifactMove[], semantics: SemanticChange[] = [], reversals: El[] = [], diReversals: El[] = []) {
+  private layoutResult(registry: El, changes: LayoutChange[], missing: string[], configured: boolean, artifactMoves: ArtifactMove[], semantics: SemanticChange[] = [], reversals: El[] = [], diReversals: El[] = [], diReroutes: DiReroute[] = []) {
     const boundary = boundaryChanges(registry, changes);
     changes.push(...boundary.changes);
     const reroute: El[] = changes.length
@@ -911,7 +940,8 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
       : c.waypoints ? !sameWaypoints(c.element, c.waypoints) : false));
     const changed = new Set<unknown>([...effective.map((c) => ownerId(c.element)), ...artifactMoves.map(move => move.artifact.id),
       ...semantics.map(change => change.owner.id ?? change.owner), ...reversals.map((el: El) => el.id),
-      ...diReversals.map((di: El) => di.bpmnElement?.id ?? di.id)]).size;
+      ...diReversals.map((di: El) => di.bpmnElement?.id ?? di.id),
+      ...diReroutes.map(({ di }) => di.bpmnElement?.id ?? di.id)]).size;
 
     // Nothing is dropped silently: every shape or connection that was not laid out is listed.
     const skipped = new Set<string>(missing);

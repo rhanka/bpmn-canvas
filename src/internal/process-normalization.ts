@@ -260,6 +260,59 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
       const dy = Math.max(box.y - py, 0, py - (box.y + box.h));
       return Math.hypot(dx, dy);
     };
+    type Point = { x: number; y: number };
+    type Side = "top" | "bottom" | "left" | "right";
+    type Docking = { src: Side; tgt: Side };
+    /** The docking a profile lays a document out with: under the document, above its activity. */
+    const verticalDocking: Docking = { src: "bottom", tgt: "top" };
+    /**
+     * Docking edges of a document link: the side of the document and the side of the activity that
+     * face each other, read from the relative placement of the two shapes as the layout writes it.
+     * Shapes stacked on the same bounds leave no side to dock on.
+     */
+    const dockingSides = (src: Rect, tgt: Rect): Docking | undefined => {
+      if (src.x === tgt.x && src.y === tgt.y && src.w === tgt.w && src.h === tgt.h) return undefined;
+      const overlapX = Math.min(src.x + src.w, tgt.x + tgt.w) - Math.max(src.x, tgt.x);
+      const overlapY = Math.min(src.y + src.h, tgt.y + tgt.h) - Math.max(src.y, tgt.y);
+      if (overlapX <= 0 && overlapY <= 0) return undefined;
+      if (overlapX >= overlapY) return src.y <= tgt.y ? { src: "bottom", tgt: "top" } : { src: "top", tgt: "bottom" };
+      return src.x <= tgt.x ? { src: "right", tgt: "left" } : { src: "left", tgt: "right" };
+    };
+    const sideAlong = (box: Rect, side: Side, along: number): Point => ({
+      x: side === "left" ? box.x : side === "right" ? box.x + box.w : box.x + along,
+      y: side === "top" ? box.y : side === "bottom" ? box.y + box.h : box.y + along,
+    });
+    const sideLength = (box: Rect, side: Side): number =>
+      side === "top" || side === "bottom" ? box.w : box.h;
+    const docksOn = (point: Point, box: Rect, side: Side): boolean => {
+      const tolerance = 1;
+      const corner = sideAlong(box, side, 0);
+      const flush = side === "top" || side === "bottom"
+        ? Math.abs(point.y - corner.y) : Math.abs(point.x - corner.x);
+      const along = side === "top" || side === "bottom" ? point.x - corner.x : point.y - corner.y;
+      return flush <= tolerance && along >= -tolerance && along <= sideLength(box, side) + tolerance;
+    };
+    /** Direction that the configured docking edges give a route whose endpoint distances tie. */
+    const dockingDirection = (first: Point, last: Point, src: Rect, tgt: Rect): "reversed" | "canonical" | undefined => {
+      const sides = dockingSides(src, tgt);
+      if (!sides) return undefined;
+      const canonical = docksOn(first, src, sides.src) && docksOn(last, tgt, sides.tgt);
+      const reversed = docksOn(first, tgt, sides.tgt) && docksOn(last, src, sides.src);
+      return canonical === reversed ? undefined : reversed ? "reversed" : "canonical";
+    };
+    /**
+     * Route of a document link anchored on the configured docking edges: the middle of the document's
+     * docking edge to the activity's docking edge at the configured attachment inset. Shapes that
+     * share their bounds fall back to the vertical docking the profile lays documents out with.
+     */
+    const dockedRoute = (src: Rect, tgt: Rect): Point[] => {
+      const sides = dockingSides(src, tgt) ?? verticalDocking;
+      const inset = policy?.presentation.layout?.reservedBands?.attachmentInset ?? 8;
+      return [
+        sideAlong(src, sides.src, Math.trunc(sideLength(src, sides.src) / 2)),
+        sideAlong(tgt, sides.tgt, Math.min(sideLength(tgt, sides.tgt), inset)),
+      ];
+    };
     const shownShapeBounds = new Map(shownPlanes.map(plane => {
       const boundsByRef = new Map<string, Rect>();
       for (const shape of [...plane.getElementsByTagNameNS(DI, "BPMNShape")]) {
@@ -303,27 +356,60 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
             (targetDi === null || diRefs.get(targetDi) === canonicalSource);
           let waypointsReversed = false;
           let waypointsCanonical = false;
+          let tied = false;
+          let first: Point | undefined;
+          let last: Point | undefined;
+          let srcBox: Rect | undefined;
+          let tgtBox: Rect | undefined;
           if (!hasEnds && waypoints.length >= 2) {
-            const srcBox = boundsByRef.get(canonicalSource);
-            const tgtBox = boundsByRef.get(canonicalTarget);
+            srcBox = boundsByRef.get(canonicalSource);
+            tgtBox = boundsByRef.get(canonicalTarget);
             if (srcBox && tgtBox) {
-              const first = waypoints[0]!;
-              const last = waypoints.at(-1)!;
-              const p0x = Number(first.getAttribute("x")), p0y = Number(first.getAttribute("y"));
-              const p1x = Number(last.getAttribute("x")), p1y = Number(last.getAttribute("y"));
-              if ([p0x, p0y, p1x, p1y].every(Number.isFinite)) {
-                const d0Src = pointDistanceToBox(p0x, p0y, srcBox);
-                const d0Tgt = pointDistanceToBox(p0x, p0y, tgtBox);
-                const d1Src = pointDistanceToBox(p1x, p1y, srcBox);
-                const d1Tgt = pointDistanceToBox(p1x, p1y, tgtBox);
+              const p0 = waypoints[0]!;
+              const p1 = waypoints.at(-1)!;
+              const start = { x: Number(p0.getAttribute("x")), y: Number(p0.getAttribute("y")) };
+              const end = { x: Number(p1.getAttribute("x")), y: Number(p1.getAttribute("y")) };
+              if ([start.x, start.y, end.x, end.y].every(Number.isFinite)) {
+                first = start;
+                last = end;
+                const d0Src = pointDistanceToBox(start.x, start.y, srcBox);
+                const d0Tgt = pointDistanceToBox(start.x, start.y, tgtBox);
+                const d1Src = pointDistanceToBox(end.x, end.y, srcBox);
+                const d1Tgt = pointDistanceToBox(end.x, end.y, tgtBox);
                 waypointsReversed = d0Tgt <= d0Src && d1Src <= d1Tgt && (d0Tgt < d0Src || d1Src < d1Tgt);
                 waypointsCanonical = d0Src <= d0Tgt && d1Tgt <= d1Src && (d0Src < d0Tgt || d1Tgt < d1Src);
+                tied = d0Src === d0Tgt && d1Src === d1Tgt;
               }
             }
           }
-          const reverseWithoutEnds = !hasEnds && waypoints.length >= 2 &&
-            (waypointsReversed || (semanticReversed && !waypointsCanonical));
-          if (!diReversed && !reverseWithoutEnds) continue;
+          // Overlapping shapes make both endpoint distances agree. The configured docking edges of
+          // the two shapes decide the direction; a route that leaves no edge to dock on is rerouted
+          // from those edges, which depends on the bounds only and therefore stays idempotent.
+          const docking = tied && first && last && srcBox && tgtBox ? dockingDirection(first, last, srcBox, tgtBox) : undefined;
+          const preference = !hasEnds && waypoints.length >= 2
+            ? waypointsReversed ? "reversed" : waypointsCanonical ? "canonical"
+              : docking ?? (semanticReversed ? "reversed" : undefined)
+            : undefined;
+          const reroute = preference === undefined && tied && !!first && !!last && !!srcBox && !!tgtBox;
+          if (!diReversed && preference !== "reversed" && !reroute) continue;
+          if (reroute) {
+            const points = dockedRoute(srcBox!, tgtBox!);
+            const same = waypoints.length === points.length && points.every((point, i) =>
+              Number(waypoints[i]!.getAttribute("x")) === point.x && Number(waypoints[i]!.getAttribute("y")) === point.y);
+            if (!same) {
+              const template = waypoints[0]!;
+              const after = waypoints.at(-1)!.nextSibling ?? null;
+              for (const waypoint of waypoints) waypoint.remove();
+              for (const point of points) {
+                const waypoint = template.cloneNode(false) as Element;
+                waypoint.setAttribute("x", String(point.x));
+                waypoint.setAttribute("y", String(point.y));
+                edge.insertBefore(waypoint, after);
+              }
+              changed = true;
+            }
+            continue;
+          }
           if (hasEnds) {
             if (targetDi === null) edge.removeAttribute("sourceElement");
             else edge.setAttribute("sourceElement", targetDi);

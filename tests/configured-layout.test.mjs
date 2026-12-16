@@ -462,6 +462,15 @@ test("M6 runtime policy fields use the closed schema", async () => {
   assert.throws(() => readBusinessPolicy(JSON.stringify(configured)), /profile-schema/);
   assert.throws(() => parseProcesses(xml(), configured), /profile-schema/);
   delete configured.presentation.layout.reservedBands.toString;
+  // A symbol-keyed field is not part of the closed schema either: the runtime check has to
+  // enumerate string and symbol keys alike, and refuse the ones the profile cannot name.
+  const unknown = Symbol("LX-Unknown");
+  configured.presentation.layout.reservedBands[unknown] = true;
+  assert.throws(() => parseProcesses(xml(), configured), /profile-schema/,
+    "a symbol-keyed resort band field is refused");
+  await assert.rejects(async () => layoutProcess(proc, {}, configured), /profile-schema/,
+    "the layout refuses a symbol-keyed resort band field");
+  delete configured.presentation.layout.reservedBands[unknown];
   delete configured.classification.metadata.normalization.externalCalls;
   assert.throws(() => parseProcesses(xml(), configured), /profile-schema/);
 });
@@ -635,4 +644,48 @@ test("M1 normalization reconciles active-plane waypoints without explicit DI end
     "the second depiction is stable once reconciled");
   assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-Diagram"), false,
     "the first depiction stays stable after switching back");
+});
+
+test("M1 normalization reroutes endpoint-free DI whose shapes overlap across depictions", async () => {
+  const { diagram } = await import("./fixtures/configured-layout/fixture.mjs");
+  const { normalizeProcessDocument } = await import("../dist/internal/process-normalization.js");
+  const configured = normalizationPolicy();
+  // The second depiction stacks the document and the activity on the same bounds, so both endpoint
+  // distances of the stored route are equal and neither orientation can be read from the geometry.
+  const second = `<di:BPMNDiagram id="LX-SecondDiagram" xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"
+    ><di:BPMNPlane id="LX-SecondPlane" bpmnElement="LX-Z"
+    ><di:BPMNShape id="LX-T-Second-DI" bpmnElement="LX-T" isHorizontal="true"
+    ><dc:Bounds x="10" y="10" width="120" height="65"/></di:BPMNShape>
+    <di:BPMNShape id="LX-D1-Second-DI" bpmnElement="LX-D1" isHorizontal="true"
+    ><dc:Bounds x="10" y="10" width="120" height="65"/></di:BPMNShape>
+    <di:BPMNEdge id="LX-R1-Second-DI" bpmnElement="LX-R1"
+    ><d:waypoint x="70" y="75"/><d:waypoint x="70" y="10"/></di:BPMNEdge>
+    </di:BPMNPlane></di:BPMNDiagram>`;
+  const source = diagram({ external: false })
+    .replace('id="LX-R1" sourceRef="LX-D1" targetRef="LX-T"', 'id="LX-R1" sourceRef="LX-T" targetRef="LX-D1"')
+    .replace("</definitions>", second + "</definitions>");
+  const doc = new DOMParser().parseFromString(source, "application/xml");
+  const stored = edgeRoute(doc, "LX-R1-Second-DI");
+  assert.deepEqual([stored.source, stored.target], [null, null]);
+  assert.deepEqual(stored.waypoints, [["70", "75"], ["70", "10"]], "the second depiction stores the reversed route");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-Diagram"), true);
+  const link = doc.getElementById("LX-R1");
+  assert.deepEqual([link.getAttribute("sourceRef"), link.getAttribute("targetRef")], ["LX-D1", "LX-T"],
+    "the first depiction normalizes the semantic direction");
+  assert.deepEqual(edgeRoute(doc, "LX-R1-Second-DI"), stored,
+    "the diagram that is not displayed keeps its reversed route");
+  const firstAfter = edgeRoute(doc, "LX-R1-DI");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-SecondDiagram"), true,
+    "normalizing the second depiction resolves the tied endpoint distances");
+  assert.deepEqual(edgeRoute(doc, "LX-R1-Second-DI"), {
+    source: null, target: null,
+    waypoints: [["70", "75"], ["15", "10"]],
+  }, "the tied route is rerouted from the document's docking edge to the activity's");
+  assert.deepEqual(edgeRoute(doc, "LX-R1-DI"), firstAfter,
+    "reconciling the second depiction leaves the first plane intact");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-SecondDiagram"), false,
+    "the rerouted depiction is stable");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-Diagram"), false,
+    "switching back leaves the first depiction stable");
 });

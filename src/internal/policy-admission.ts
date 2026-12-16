@@ -20,7 +20,10 @@ function conforms(value: any, rule: Rule, runtime = false): boolean {
     if (rule.additionalProperties === false && Object.keys(rule.properties ?? {}).some(key =>
         key in value && !Object.hasOwn(value, key))) return false;
     if (rule.required?.some((key: string) => !Object.hasOwn(value, key))) return false;
-    for (const key of Object.getOwnPropertyNames(value)) {
+    // The schema names string keys only: a symbol-keyed field is a property the profile cannot
+    // describe, so the closed runtime check enumerates both kinds of own key and refuses those.
+    for (const key of Reflect.ownKeys(value)) {
+      if (typeof key !== "string") return false;
       if (rule.properties && Object.hasOwn(rule.properties, key)) {
         const field = value[key];
         if (runtime && field === undefined && !rule.required?.includes(key)) continue;
