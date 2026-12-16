@@ -1,4 +1,5 @@
-import { applicationHost, type BusinessPolicy } from "./business-policy.js";
+import { validateLayoutPolicyFields } from "./policy-admission.js";
+import { applicationHost, type BusinessPolicy, type ReservedBandGeometry } from "./business-policy.js";
 import { layoutPolicy } from "./legacy-policy.js";
 // On-demand swimlane layout. Adapted from an internal TypeScript implementation,
 // itself a client-side port of an internal Python layout (swimlane layout, text fit,
@@ -242,9 +243,10 @@ async function layoutProcess(
   proc: LayoutProcessInput,
   opts: { originY?: number; columns?: "bpmn-io" | "longest-path" } = {},
 ): Promise<ProcessLayout> {
+  validateLayoutPolicyFields(policy);
   const originY = opts.originY ?? 0;
   const columns = opts.columns ?? "bpmn-io";
-  const bands = policy.presentation.layout?.reservedBands ?? (policy.classification.metadata ? {
+  const bands: ReservedBandGeometry | undefined = policy.presentation.layout?.reservedBands ?? (policy.classification.metadata ? {
     poolGap: layoutChannel, referenceInset: poolHeader, itemGap: groupGap, attachmentInset: 8,
   } : undefined);
   const lanes = bands
@@ -573,9 +575,11 @@ async function layoutProcess(
       const height = Math.max(0, ...[...referenceIds].map(id => size.get(id)![1]));
       const top = pool.y + pool.h + bands.poolGap;
       const left = pool.x + bands.referenceInset;
-      placeRow(referenceIds, left + leftPad, top + layoutChannel, height);
+      placeRow(referenceIds, left + leftPad, top + (bands.referenceMargin ?? layoutChannel), height);
       pool.w = Math.max(pool.w, left + leftPad + rightPad);
-      pmt = box(pool.x, top, pool.w, Math.max(minLaneH, layoutChannel + height + fixedRowGap));
+      const bandHeight = bands.referenceMargin === undefined
+        ? Math.max(minLaneH, layoutChannel + height + fixedRowGap) : height + 2 * bands.referenceMargin;
+      pmt = box(pool.x, top, pool.w, bandHeight);
       pmt_lane = box(left, top, pool.w - bands.referenceInset, pmt.h);
     }
     for (const [, lane] of laneBoxes) lane.w = pool.w - poolHeader;
@@ -660,7 +664,7 @@ async function layoutProcess(
     const own = nodeOf.get(artN)!._task === actN;
     const col = rank.get(actN);
     const ptsFromArtifact = bands && col !== undefined && (referenceIds.has(artN) || externalIds.has(artN))
-      ? reservedLink(at(artN), at(actN), gapX(col), bands.attachmentInset, referenceIds.has(artN))
+      ? reservedLink(at(artN), at(actN), gapX(col), bands, referenceIds.has(artN), apps[actN])
       : link(artN, actN, at(artN), at(actN), kind, apps, colX, colLeft, rank, own);
     let pts = ptsFromArtifact;
     if (!srcIsItem) pts = [...pts].reverse();
@@ -689,13 +693,34 @@ function neutralLink(source: Box, target: Box): Point[] {
   return [dock(source, dx, dy), dock(target, -dx, -dy)];
 }
 
-function reservedLink(artifact: Box, host: Box, gapX: number, inset: number, reference: boolean): Point[] {
+/** Docking abscissa of a reserved link: on the host's own bottom edge, clear of the application badge. */
+function attachmentX(host: Box, app: Box | undefined, inset: number): number {
+  const favoured = host.x + Math.min(host.w, inset);
+  if (!app) return favoured;
+  const end = host.x + host.w;
+  const clearance = 3;
+  const left = app.x - clearance;
+  const right = app.x + app.w + clearance;
+  const clear = (value: number): boolean => value <= left || value >= right;
+  if (clear(favoured)) return favoured;
+  // The exposed ends of the bottom edge, clamped into the host so a badge that spans it still docks
+  // on the activity: the clearance shrinks to the strip the badge leaves, and to the corner when
+  // there is none left at all.
+  const beside = (value: number): boolean => value <= app.x || value >= app.x + app.w;
+  const sides = [Math.min(Math.max(left, host.x), end), Math.min(Math.max(right, host.x), end)].filter(beside);
+  if (sides.length) return sides.reduce((best, value) => Math.abs(value - favoured) < Math.abs(best - favoured) ? value : best);
+  return favoured - host.x <= end - favoured ? host.x : end;
+}
+
+function reservedLink(artifact: Box, host: Box, gapX: number, bands: ReservedBandGeometry, reference: boolean, app?: Box): Point[] {
   const x = cx(artifact);
-  const attach = host.x + Math.min(host.w, inset);
   const a = reference ? artifact.y : artifact.y + artifact.h;
   const h = reference ? host.y + host.h : host.y;
-  const from = a + (reference ? -6 : 6);
-  const to = h + (reference ? 6 : -6);
+  const from = reference ? a - (bands.referenceDepartureOffset ?? 6) : a + (bands.itemDepartureOffset ?? 6);
+  const below = bands.routeBelowApplication && app ? Math.max(h, app.y + app.h) : h;
+  const approach = bands.hostApproachOffset ?? 6;
+  const to = reference ? below + approach : h - approach;
+  const attach = attachmentX(host, reference && bands.routeBelowApplication ? app : undefined, bands.attachmentInset);
   return [[x, a], [x, from], [gapX, from], [gapX, to], [attach, to], [attach, h]];
 }
 

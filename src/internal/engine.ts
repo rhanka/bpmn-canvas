@@ -1,3 +1,4 @@
+import { validateLayoutPolicyFields } from "./policy-admission.js";
 import { selectLook } from "./legacy-policy.js";
 import type { BusinessPolicy } from "./business-policy.js";
 import { ProfileContractError } from "../profile/canonical.js";
@@ -86,6 +87,7 @@ async function builtInLookFor(id: ProfileId): Promise<{ policy: BusinessPolicy; 
 }
 
 export async function loadProfile(id: ProfileId, tokens?: Partial<AnnotatedTokens>, options: ProfileOptions = {}, businessPolicy?: BusinessPolicy): Promise<ProfileDefinition> {
+  validateLayoutPolicyFields(businessPolicy);
   // A profile id the package ships data for draws without an injected policy; an explicit policy always wins,
   // and every other profile keeps the 0.4 rule: a look the caller does not inject is refused.
   const builtIn = businessPolicy ? undefined : await builtInLookFor(id);

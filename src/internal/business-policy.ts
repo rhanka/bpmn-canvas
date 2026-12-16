@@ -33,12 +33,24 @@ export interface ProcessMetadataPolicy {
   readonly external: string;
   readonly role: string;
   readonly reference: string;
+  readonly normalization?: {
+    readonly externalLaneName: string;
+    readonly referenceLaneName: string;
+    readonly referenceParticipantName: string;
+    readonly externalCalls: "all" | "marked";
+  };
 }
 export interface ReservedBandGeometry {
   readonly poolGap: number;
   readonly referenceInset: number;
   readonly itemGap: number;
   readonly attachmentInset: number;
+  readonly referenceMargin?: number;
+  readonly referenceDepartureOffset?: number;
+  readonly itemDepartureOffset?: number;
+  readonly hostApproachOffset?: number;
+  readonly routeBelowApplication?: boolean;
+  readonly dataOrder?: "diagram";
 }
 export interface BusinessPolicy {
   readonly policyVersion: string;
