@@ -745,8 +745,8 @@ test("M1 switching diagrams reconciles endpoint-free DI of overlapping shapes ac
   assert.equal(second.first.changed, 1, "DI-only waypoint reconciliation counts in the reported change count");
   assert.deepEqual(refs(second.saved, "LX-B-R1", endpoints), ["LX-B-D1", "LX-B-T"]);
   assert.deepEqual(refs(second.saved, "LX-B-R1-Second-DI", diEndpoints), [null, null]);
-  assert.deepEqual(route(second.saved, "LX-B-R1-Second-DI"), [["70", "75"], ["15", "10"]],
-    "the tied route is rerouted from the document's docking edge to the activity's");
+  assert.deepEqual(route(second.saved, "LX-B-R1-Second-DI"), [["70", "10"], ["15", "75"]],
+    "the tied route docks on the document's top edge and the activity's bottom edge");
   assert.deepEqual(route(second.saved, "LX-B-R1-DI"), route(run.saved, "LX-B-R1-DI"),
     "the first plane keeps its route when the second is laid out");
   assert.equal(second.repeated.changed, 0, "a second layout on B reports no changes");
@@ -757,10 +757,64 @@ test("M1 switching diagrams reconciles endpoint-free DI of overlapping shapes ac
   assert.equal(second.afterReopenSecond.changed, 0, "B is stable after reopening");
   assert.equal(second.reopenedFirstXml, second.saved);
   assert.deepEqual(second.afterReopenFirst, { changed: 0, skipped: [] }, "A is stable after reopening");
-  assert.deepEqual(route(second.importedSecondXml, "LX-B-R1-Second-DI"), [["70", "75"], ["15", "10"]],
+  assert.deepEqual(route(second.importedSecondXml, "LX-B-R1-Second-DI"), [["70", "10"], ["15", "75"]],
     "reopening A's saved XML onto B reroutes B's active edge at import");
   assert.deepEqual(route(second.importedSecondXml, "LX-B-R1-DI"), route(run.saved, "LX-B-R1-DI"));
   assert.equal(second.afterImportSecond.changed, 0, "laying out B after import-reconciliation reports no changes");
+});
+
+test("M1 the ambiguous depiction reaches its docked route in one layout without a prior depiction", { timeout: 120000 }, async () => {
+  const entry = fileURLToPath(new URL("./browser/page-configured-layout.mjs", import.meta.url));
+  // The displayed depiction stacks the document and the activity on the same bounds while the link
+  // still runs task -> document: semantic reversal and the ambiguous geometry are both repaired by
+  // the first layout, so the next layout of the same depiction has nothing left to change.
+  const secondPlane = `<di:BPMNDiagram id="LX-B-Diagram2" xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"
+    ><di:BPMNPlane id="LX-B-Plane2" bpmnElement="LX-B-Z"
+    ><di:BPMNShape id="LX-B-T-Second-DI" bpmnElement="LX-B-T" isHorizontal="true"
+    ><dc:Bounds x="10" y="10" width="120" height="65"/></di:BPMNShape>
+    <di:BPMNShape id="LX-B-D1-Second-DI" bpmnElement="LX-B-D1" isHorizontal="true"
+    ><dc:Bounds x="10" y="10" width="120" height="65"/></di:BPMNShape>
+    <di:BPMNEdge id="LX-B-R1-Second-DI" bpmnElement="LX-B-R1"
+    ><d:waypoint x="70" y="75"/><d:waypoint x="70" y="10"/></di:BPMNEdge>
+    </di:BPMNPlane></di:BPMNDiagram>`;
+  const pending = pendingDiagram({ external: false })
+    .replace('id="LX-B-R1" sourceRef="LX-B-D1" targetRef="LX-B-T"', 'id="LX-B-R1" sourceRef="LX-B-T" targetRef="LX-B-D1"')
+    .replace("</definitions>", secondPlane + "</definitions>");
+  const name = "LX-B-SecondPlaneSelected";
+  const { result: { [name]: run } } = await runInBrowser(entry, name, page => page.evaluate(() => window.configuredLayout()),
+    { cases: [name], diagrams: { [name]: withPending(pending) },
+      selectDiagramIds: { [name]: "LX-B-Diagram2" }, policy: normalizedPolicy() });
+  const refs = (xml, id, attrs) => {
+    const element = new DOMParser().parseFromString(xml, "application/xml").getElementById(id);
+    assert.ok(element, id);
+    return attrs.map(attr => element.getAttribute(attr));
+  };
+  const route = (xml, id) => {
+    const element = new DOMParser().parseFromString(xml, "application/xml").getElementById(id);
+    return [...element.getElementsByTagNameNS("http://www.omg.org/spec/DD/20100524/DI", "waypoint")]
+      .map(point => [point.getAttribute("x"), point.getAttribute("y")]);
+  };
+  const endpoints = ["sourceRef", "targetRef"];
+  const diEndpoints = ["sourceElement", "targetElement"];
+  assert.deepEqual(refs(run.before, "LX-B-R1", endpoints), ["LX-B-T", "LX-B-D1"],
+    "the ambiguous depiction starts from the stored task-to-document direction");
+  assert.deepEqual(route(run.before, "LX-B-R1-Second-DI"), [["70", "75"], ["70", "10"]],
+    "the ambiguous depiction starts from the stored reversed route");
+  assert.deepEqual(refs(run.saved, "LX-B-R1", endpoints), ["LX-B-D1", "LX-B-T"],
+    "one layout normalizes the semantic direction");
+  assert.deepEqual(refs(run.saved, "LX-B-R1-Second-DI", diEndpoints), [null, null]);
+  assert.deepEqual(route(run.saved, "LX-B-R1-Second-DI"), [["70", "10"], ["15", "75"]],
+    "the same layout reaches the docked route instead of only reversing the waypoints");
+  assert.deepEqual(route(run.saved, "LX-B-R1-DI"), route(run.before, "LX-B-R1-DI"),
+    "the diagram that is not displayed keeps its own route");
+  assert.equal(run.first.changed, 1, "both repairs count once for the reconciled link");
+  assert.equal(run.repeated.changed, 0,
+    "a second layout of the same depiction reports no change without normalizing another depiction first");
+  assert.equal(run.undone, run.before, "one undo restores the ambiguous depiction byte for byte");
+  assert.equal(run.redone, run.saved, "redo reapplies the semantic and waypoint reconciliation");
+  assert.equal(run.reopenedXml, run.saved);
+  assert.equal(run.afterReopen.changed, 0, "the reconciled depiction is stable after reopening");
 });
 
 test("M2 lane containment reconciles anonymous lane sets across execute, undo, redo and reopen", { timeout: 120000 }, async () => {

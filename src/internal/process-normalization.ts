@@ -263,8 +263,11 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
     type Point = { x: number; y: number };
     type Side = "top" | "bottom" | "left" | "right";
     type Docking = { src: Side; tgt: Side };
-    /** The docking a profile lays a document out with: under the document, above its activity. */
-    const verticalDocking: Docking = { src: "bottom", tgt: "top" };
+    /**
+     * The docking a profile lays a reserved document out with: the band sits under the activity, so
+     * the document docks on its top edge and the activity on its bottom edge.
+     */
+    const verticalDocking: Docking = { src: "top", tgt: "bottom" };
     /**
      * Docking edges of a document link: the side of the document and the side of the activity that
      * face each other, read from the relative placement of the two shapes as the layout writes it.
@@ -384,16 +387,19 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
           }
           // Overlapping shapes make both endpoint distances agree. The configured docking edges of
           // the two shapes decide the direction; a route that leaves no edge to dock on is rerouted
-          // from those edges, which depends on the bounds only and therefore stays idempotent.
+          // from those edges, which depends on the bounds only and therefore stays idempotent. The
+          // reroute is planned before the semantic fallback so that a link that also needs its
+          // direction repaired reaches the final route in one pass instead of reversing first.
           const docking = tied && first && last && srcBox && tgtBox ? dockingDirection(first, last, srcBox, tgtBox) : undefined;
+          const ambiguousRoute = tied && !!srcBox && !!tgtBox ? dockedRoute(srcBox, tgtBox) : undefined;
           const preference = !hasEnds && waypoints.length >= 2
             ? waypointsReversed ? "reversed" : waypointsCanonical ? "canonical"
-              : docking ?? (semanticReversed ? "reversed" : undefined)
+              : docking ?? (semanticReversed && ambiguousRoute === undefined ? "reversed" : undefined)
             : undefined;
-          const reroute = preference === undefined && tied && !!first && !!last && !!srcBox && !!tgtBox;
+          const reroute = preference === undefined && ambiguousRoute !== undefined;
           if (!diReversed && preference !== "reversed" && !reroute) continue;
           if (reroute) {
-            const points = dockedRoute(srcBox!, tgtBox!);
+            const points = ambiguousRoute!;
             const same = waypoints.length === points.length && points.every((point, i) =>
               Number(waypoints[i]!.getAttribute("x")) === point.x && Number(waypoints[i]!.getAttribute("y")) === point.y);
             if (!same) {

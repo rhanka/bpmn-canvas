@@ -680,12 +680,51 @@ test("M1 normalization reroutes endpoint-free DI whose shapes overlap across dep
     "normalizing the second depiction resolves the tied endpoint distances");
   assert.deepEqual(edgeRoute(doc, "LX-R1-Second-DI"), {
     source: null, target: null,
-    waypoints: [["70", "75"], ["15", "10"]],
-  }, "the tied route is rerouted from the document's docking edge to the activity's");
+    waypoints: [["70", "10"], ["15", "75"]],
+  }, "the tied route docks on the document's top edge and the activity's bottom edge");
   assert.deepEqual(edgeRoute(doc, "LX-R1-DI"), firstAfter,
     "reconciling the second depiction leaves the first plane intact");
   assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-SecondDiagram"), false,
     "the rerouted depiction is stable");
   assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-Diagram"), false,
     "switching back leaves the first depiction stable");
+});
+
+test("M1 normalization resolves ambiguous geometry and the semantic direction in one pass", async () => {
+  const { diagram } = await import("./fixtures/configured-layout/fixture.mjs");
+  const { normalizeProcessDocument } = await import("../dist/internal/process-normalization.js");
+  const configured = normalizationPolicy();
+  // The displayed depiction stacks the document and the activity on the same bounds while the link
+  // still runs task -> document: the semantic direction and the ambiguous geometry are repaired by
+  // different branches, and the first pass has to reach the route a second pass would leave alone.
+  const second = `<di:BPMNDiagram id="LX-SecondDiagram" xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI"
+    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:d="http://www.omg.org/spec/DD/20100524/DI"
+    ><di:BPMNPlane id="LX-SecondPlane" bpmnElement="LX-Z"
+    ><di:BPMNShape id="LX-T-Second-DI" bpmnElement="LX-T" isHorizontal="true"
+    ><dc:Bounds x="10" y="10" width="120" height="65"/></di:BPMNShape>
+    <di:BPMNShape id="LX-D1-Second-DI" bpmnElement="LX-D1" isHorizontal="true"
+    ><dc:Bounds x="10" y="10" width="120" height="65"/></di:BPMNShape>
+    <di:BPMNEdge id="LX-R1-Second-DI" bpmnElement="LX-R1"
+    ><d:waypoint x="70" y="75"/><d:waypoint x="70" y="10"/></di:BPMNEdge>
+    </di:BPMNPlane></di:BPMNDiagram>`;
+  const source = diagram({ external: false })
+    .replace('id="LX-R1" sourceRef="LX-D1" targetRef="LX-T"', 'id="LX-R1" sourceRef="LX-T" targetRef="LX-D1"')
+    .replace("</definitions>", second + "</definitions>");
+  const doc = new DOMParser().parseFromString(source, "application/xml");
+  const hidden = edgeRoute(doc, "LX-R1-DI");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-SecondDiagram"), true,
+    "the displayed depiction is reconciled without normalizing another depiction first");
+  const link = doc.getElementById("LX-R1");
+  assert.deepEqual([link.getAttribute("sourceRef"), link.getAttribute("targetRef")], ["LX-D1", "LX-T"],
+    "the semantic direction is canonical");
+  assert.deepEqual(edgeRoute(doc, "LX-R1-Second-DI"), {
+    source: null, target: null,
+    waypoints: [["70", "10"], ["15", "75"]],
+  }, "one pass reaches the docked route instead of reversing the stored waypoints");
+  assert.deepEqual(edgeRoute(doc, "LX-R1-DI"), hidden,
+    "the diagram that is not displayed keeps its own route");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-SecondDiagram"), false,
+    "a second normalization of the same depiction reports no change");
+  assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-Diagram"), false,
+    "the other depiction stays stable afterwards");
 });
