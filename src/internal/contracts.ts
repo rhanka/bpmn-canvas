@@ -95,6 +95,7 @@ export type * from "./published-token-type.js";
 export interface ProfileDefinition {
   readonly businessPolicy?: BusinessPolicy;
   readonly renderer?: string;
+  readonly classPrefix?: string;
   readonly paletteFloor?: number;
   readonly markerSelectors?: readonly string[];
   readonly id: string;

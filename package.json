@@ -74,6 +74,7 @@
   },
   "files": [
     "dist/**",
+    "policy/reference-look.json",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "licenses/**",

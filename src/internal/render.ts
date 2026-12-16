@@ -4,6 +4,7 @@ import { analyzeDefinitions, classifyWarnings, hasXmlComment } from "./diagnosti
 import { diagramName, loadProfile, loadViewer, newInstanceId, profileConfig } from "./engine.js";
 import type { ModdleLike } from "./engine.js";
 import { LaneTitleModule } from "./lane-titles.js";
+import { withLookClasses } from "./look-classes.js";
 import { lookTokensFromOptions, resolveTextStyles } from "./text-style.js";
 
 /**
@@ -29,10 +30,11 @@ export async function renderDiagrams(xml: string, options: RenderOptions = {}): 
   // The text styles are given to the engine before the import, so the external label bounds it computes at import
   // and the drawing share them.
   const text = resolveTextStyles(options);
+  const instanceId = newInstanceId();
   const viewer = new Viewer({
     container: host,
     additionalModules: [...profile.viewerModules, ...(text.titleFontSize === undefined ? [] : [LaneTitleModule])],
-    bpmnCanvas: profileConfig(newInstanceId(), profile, undefined, undefined, text),
+    bpmnCanvas: profileConfig(instanceId, profile, undefined, undefined, text),
     ...(text.textRenderer ? { textRenderer: text.textRenderer } : {}),
   });
   try {
@@ -54,11 +56,12 @@ export async function renderDiagrams(xml: string, options: RenderOptions = {}): 
       try {
         await viewer.importXML(xml, d.id);
         const { svg } = await viewer.saveSVG();
-        const box = (/viewBox="([^"]+)"/.exec(svg)?.[1] ?? "0 0 0 0").split(/\s+/).map(Number);
+        const named = withLookClasses(svg, profile.classPrefix, instanceId);
+        const box = (/viewBox="([^"]+)"/.exec(named)?.[1] ?? "0 0 0 0").split(/\s+/).map(Number);
         const width = box[2] ?? 0;
         const height = box[3] ?? 0;
         if (width > minSize && height > minSize) {
-          diagrams.push({ id: d.id, name: diagramName(d), svg, width, height });
+          diagrams.push({ id: d.id, name: diagramName(d), svg: named, width, height });
         } else {
           diagnostics.push({ code: "filtered-small", severity: "warning", diagramId: d.id, message: `Diagram "${d.id}" is ${width}x${height}px, not larger than ${minSize}px, and was not returned.` });
         }

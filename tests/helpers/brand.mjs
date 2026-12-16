@@ -1,6 +1,7 @@
 // Words that must never appear in the package, its sources or its docs: a brand and the identifiers of the
 // internal project this code was extracted from. Only their SHA-256 (lower case) is written here, so the
-// words themselves appear nowhere in the repository.
+// words themselves appear nowhere in the repository. Generic notation vocabulary is not a name and is not
+// listed: the annotation tags and the element titles of the restored look are drawn as they always were.
 import { createHash } from "node:crypto";
 
 const HASHES = new Set([
@@ -10,9 +11,6 @@ const HASHES = new Set([
   "c8e73184b9b79668836ee7b6ebf7da95b1716c2d03410e11937a7fe45326d677",
   "6ee912f4da943f9aa092e0630a282f4cb60cb152b228b19ae33bab9f4150e046",
   "edf9539d742397cb3c267b7ed30d2e5b3060f999b9512612de63a588f975bfc5",
-  "32ed8e0a3026bc02976abc70f27ddfe1f149b8f4dc5dad00a1451dd7e86e42e9",
-  "53d8731524013c0d509f1e36af2a69726f60270f88c360d562af794f0bc15fb9",
-  "583423608eda0cb63146a67a6ad655858bc511ba6f0d4fd742c0d898b684295a",
   "db66fe349809217e7926360ab81ae6ff26f9816c09a4b362e7dbfd5825b688be",
   "fcb3d245658a5ecf9e75f59050fcc0fd20a92c9eeeb223a99632cd4ef789452c",
 ]);

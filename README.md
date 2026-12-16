@@ -119,6 +119,10 @@ annotated look, `profile: "look-recolor"` the recolor look, `profile: "look-plai
 Defaults are the injected look's `tokens`; the [migration guide](docs/migration-0.3-to-0.4.md) lists every
 removed default and its injected replacement.
 
+One look ships: `profile: "legend"` draws the 0.3 legend look with no `businessPolicy` (its own palette,
+metrics, layout and the 0.3 `legend-*` class names in the live canvas and in the exported SVG;
+`tokens.fontSize` still applies on top), and an injected `businessPolicy` still wins.
+
 ## The workshop (`/react`)
 
 `<BpmnWorkshop>` is a complete, generic editor around the canvas: toolbar, diagram tabs, busy veil, format switch,
@@ -507,8 +511,9 @@ ships with the package (monochrome masks, SVG files under `dist/assets/inline/`)
 
 ### Navigation markers
 
-The collapsed sub-process `[+]` and the external-process icon carry `data-marker` and the class
-`annotated-marker`. The lib's CSS lets a click land on the marker itself and keeps the body of the element
+The collapsed sub-process `[+]` and the external-process icon carry `data-marker` and the marker class:
+`legend-marker` in the built-in legend look, `annotated-marker` in the injected looks, both styled by the
+package palette CSS. The lib's CSS lets a click land on the marker itself and keeps the body of the element
 selectable and draggable, so a host can tell a body click from a marker click. A host that resolves diagrams
 from marker clicks supplies its own rule through the workshop resolver prop or `businessPolicy.navigation`.
 

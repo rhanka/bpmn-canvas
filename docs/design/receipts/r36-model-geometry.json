@@ -11,8 +11,8 @@
         "sha256": "c1a72347d969b82449ad164b637d7a866be9fb1714cb7ec45ce65fac08d1fc5e"
       },
       "new": {
-        "bytes": 2537131,
-        "sha256": "c691981bf7594430a299f0773b1db66710e2ce78a98fb0fd4c972ccf85f0c922"
+        "bytes": 2628572,
+        "sha256": "42a44594ffe767805111cb59ca2044076b5ac682931b61207baa87ea1115a7ba"
       }
     },
     {
@@ -24,7 +24,7 @@
       },
       "new": {
         "bytes": 1225,
-        "sha256": "c366a491178c91dc146be4b742d0e7feded3e708ffb3dff4def948186b35b22e"
+        "sha256": "42bb72c6c6e02bf988fae0c115c202287318b7b62bfa3adcdfd8029df9efd0f5"
       }
     },
     {
@@ -72,8 +72,8 @@
         "sha256": "313cd8a0340eef84285440df0ce7e3c81c74491fd6a15f18c4992160ad4f0613"
       },
       "new": {
-        "bytes": 79683,
-        "sha256": "567310cde30ab0e86b013506d3d0cd5f9e0af5368e846ae0c21967e4dda74331"
+        "bytes": 79774,
+        "sha256": "fb37e5b494da263b2495f9ea7e27b28c554df26badb6dbeb126e707cca0a4356"
       }
     }
   ],
@@ -92,6 +92,17 @@
     }
   ],
   "publishedHistoryFiles": [
+    {
+      "path": "tests/helpers/brand.mjs",
+      "old": {
+        "bytes": 2131,
+        "sha256": "5469c034bbc39bf89c7758e0974a29c96205d149da06b816485f468be7bb9c87"
+      },
+      "new": {
+        "bytes": 2080,
+        "sha256": "1203ee4ebdb1bdd15bd80e1f48a6e3e72026d6b1ae52560bb25f97657250bf23"
+      }
+    },
     {
       "path": "tests/helpers/lot0-history-pins.mjs",
       "old": {
@@ -112,6 +123,17 @@
       "new": {
         "bytes": 6513,
         "sha256": "da5004be352577ffe69de609179912e5ab79a7b1d6a02e0576dc2ffa5bee19e8"
+      }
+    },
+    {
+      "path": "tests/package-shape.test.mjs",
+      "old": {
+        "bytes": 11486,
+        "sha256": "4505d8cacbb03c1a011811aa0ab792ad01971e7e45acf9bf779273f4029a53d4"
+      },
+      "new": {
+        "bytes": 11636,
+        "sha256": "a672e552f74e9b3cba7bef3867208e9639f1811c52ecb3cd455ef07862625aba"
       }
     },
     {
