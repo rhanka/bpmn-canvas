@@ -59,6 +59,19 @@ function labelStyle(n: RefNode): string {
 
 type Rect = readonly [number, number, number, number];
 
+/** The profile dash kept when a stored pattern has no draw.io reading. */
+const DASH_FALLBACK = "5 5";
+const DASH_NUMBER = /^\d+(?:\.\d+)?$/;
+
+/**
+ * draw.io reads space-separated numbers in `dashPattern`, while the profile admits the historical SVG
+ * syntax (`"5,5"`): shorten the separators here and keep a readable pattern for anything else.
+ */
+function dashPattern(dash: string): string {
+  const tokens = dash.trim().split(/[\s,]+/).filter((token) => token.length > 0);
+  return tokens.length > 0 && tokens.every((token) => DASH_NUMBER.test(token)) ? tokens.join(" ") : DASH_FALLBACK;
+}
+
 function sideAnchor(p: RefPoint, toward: RefPoint, box: Rect): [number, number] {
   const [x, y, w, h] = box;
   const dx = toward[0] - p[0];
@@ -80,7 +93,7 @@ function edgeStyle(points: readonly RefPoint[], src: Rect, tgt: Rect, kind: RefP
       : arrow === "filled" ? "startArrow=none;endArrow=block;endFill=1;"
       : "startArrow=none;endArrow=block;endFill=0;";
   const link = kind === "data" ? paint.data : kind === "document" ? paint.document : kind === "neutral" ? paint.neutral : undefined;
-  const translated = link ? `${head(link.arrow)}dashed=1;dashPattern=${link.dash};` : "startArrow=none;endArrow=block;endFill=1;dashed=0;";
+  const translated = link ? `${head(link.arrow)}dashed=1;dashPattern=${dashPattern(link.dash)};` : "startArrow=none;endArrow=block;endFill=1;dashed=0;";
   return `${edgeHead}exitX=${pyFmt(ex)};exitY=${pyFmt(ey)};entryX=${pyFmt(nx)};entryY=${pyFmt(ny)};${tail}${configured ? translated : ""}`;
 }
 

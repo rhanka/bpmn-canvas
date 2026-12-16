@@ -37,10 +37,10 @@ export interface ModdleModel {
 export function createModdle(options?: IoOptions): ModdleModel {
   const packages = packagesOf(options);
   const model = new BpmnModdle(packages);
-  if (options?.businessPolicy?.classification?.metadata) {
-    model.fromXML = (xml: string, readerOptions?: { lax?: boolean }) =>
-      readExecutableXml(new BpmnModdle(packages), xml, readerOptions);
-  }
+  // Companion admission reads the executable wire spelling, so every reader keeps it: the parsing
+  // options select no policy here, they only decide the descriptor packages.
+  model.fromXML = (xml: string, readerOptions?: { lax?: boolean }) =>
+    readExecutableXml(new BpmnModdle(packages), xml, readerOptions);
   return model;
 }
 
@@ -80,7 +80,6 @@ export async function parseDefinitions(xml: string, options?: IoOptions): Promis
   const lexicalDescriptor = options?.descriptor ? structuredClone(options.descriptor) : undefined;
   const orderField = options?.businessPolicy?.exportFacts?.properties.order;
   if (lexicalDescriptor && orderField) for (const type of lexicalDescriptor.types) for (const property of type.properties ?? []) if (property.name.split(":").at(-1) === orderField.split(":").at(-1)) property.type = "String";
-  const configured = !!options?.businessPolicy?.classification?.metadata;
   let wire;
   try {
     const reader = new BpmnModdle(lexicalDescriptor ? { [lexicalDescriptor.prefix]: lexicalDescriptor } : {});
@@ -104,7 +103,8 @@ export async function parseDefinitions(xml: string, options?: IoOptions): Promis
   let parsed;
   try {
     const reader = new BpmnModdle(packagesOf(options), { nsMap });
-    parsed = configured ? await readExecutableXml(reader, xml) : await reader.fromXML(xml);
+    // Every library parse keeps the executable wire spelling: policy selection never decides it.
+    parsed = await readExecutableXml(reader, xml);
   }
   catch (error) { throw new IoError("invalid-xml", String(error)); }
   const root = parsed.rootElement as BpmnDefinitions;

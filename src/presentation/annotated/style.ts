@@ -140,8 +140,11 @@ export function annotatedConnectionKind(bo: AnnotatedBoLike, policy?: BusinessPo
           source: isExternalCallEndpoint(source, policy),
           target: isExternalCallEndpoint(target, policy),
         });
-        return kind === "data" ? "data-link" : kind;
+        if (kind === "data") return "data-link";
+        if (kind) return kind;
       }
+      // The classifier only reads directions the profile configures: an unreadable one keeps the
+      // historical fallback instead of losing the annotated rendering of the association.
       return bo.associationDirection && bo.associationDirection !== "None" ? undefined : "link";
     case "bpmn:DataInputAssociation":
     case "bpmn:DataOutputAssociation":

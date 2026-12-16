@@ -58,6 +58,18 @@ const list = (e: Partial<E>, key: string): E[] => e[key] ?? [];
 const lexicalExecutable = new WeakSet<E>();
 export function markLexicalExecutable(process: E): void {
   lexicalExecutable.add(process);
+  let value = process.isExecutable;
+  // The evidence belongs to the reader, not to the caller: the first explicit write spends it, so a
+  // model value set later always wins over the wire spelling the reader could not keep.
+  Object.defineProperty(process, "isExecutable", {
+    configurable: true, enumerable: true,
+    get: () => value,
+    set: (next: unknown) => { lexicalExecutable.delete(process); value = next; },
+  });
+}
+/** True while the reader's lossy `false` still stands for an executable wire spelling. */
+export function lexicalExecutableEvidence(process: E): boolean {
+  return lexicalExecutable.has(process);
 }
 
 function referencePair(collaboration: E, roots: readonly E[], metadata: ProcessMetadataPolicy): PoolOwner | undefined {
@@ -73,7 +85,7 @@ function referencePair(collaboration: E, roots: readonly E[], metadata: ProcessM
   const reference = matches[0]!, process = reference.processRef;
   const sets = list(process, "laneSets"), laneSet = sets[0];
   const lanes = list(laneSet ?? {}, "lanes"), lane = lanes[0];
-  if (process.isExecutable || lexicalExecutable.has(process) || sets.length !== 1 || lanes.length !== 1 || !lane || !isReference(lane) ||
+  if (process.isExecutable || lexicalExecutableEvidence(process) || sets.length !== 1 || lanes.length !== 1 || !lane || !isReference(lane) ||
       list(lane, "flowNodeRef").length || list(lane.childLaneSet ?? {}, "lanes").length ||
       list(process, "flowElements").length || list(process, "artifacts").length ||
       roots.some(root => root !== collaboration && list(root, "participants").some(p => p.processRef === process))) return;

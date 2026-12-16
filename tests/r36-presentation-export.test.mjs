@@ -1066,3 +1066,83 @@ test("R8-M3: grouped application links validate present DI waypoints and finite 
       "3206db4c46374a9a76e3f9e4c99fad6367127100569af5e2286b2cafbb35500d");
   }
 });
+
+// --- review 9: empty association direction, parsing-policy-free executable evidence, draw.io dash translation ---
+
+const emptyDirectionXml = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+    xmlns:di="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+    xmlns:d="http://www.omg.org/spec/DD/20100524/DI" id="LX-Defs" targetNamespace="urn:lx:test">
+    <process id="LX-P">
+      <laneSet id="LX-Lanes"><lane id="LX-Role" name="Role"><documentation>{"lx":{"band":"LX-R"}}</documentation><flowNodeRef>LX-T</flowNodeRef><flowNodeRef>LX-U</flowNodeRef></lane></laneSet>
+      <task id="LX-T" name="Step"/><task id="LX-U" name="Next"/>
+      <association id="LX-Empty" sourceRef="LX-T" targetRef="LX-U" associationDirection=""/>
+    </process>
+    <di:BPMNDiagram id="LX-Diag"><di:BPMNPlane id="LX-Plane" bpmnElement="LX-P">
+      <di:BPMNShape id="LX-Role-DI" bpmnElement="LX-Role" isHorizontal="true"><dc:Bounds x="0" y="0" width="400" height="200"/></di:BPMNShape>
+      <di:BPMNShape id="LX-T-DI" bpmnElement="LX-T"><dc:Bounds x="40" y="40" width="120" height="60"/></di:BPMNShape>
+      <di:BPMNShape id="LX-U-DI" bpmnElement="LX-U"><dc:Bounds x="220" y="40" width="120" height="60"/></di:BPMNShape>
+      <di:BPMNEdge id="LX-Empty-DI" bpmnElement="LX-Empty"><d:waypoint x="160" y="70"/><d:waypoint x="220" y="70"/></di:BPMNEdge>
+    </di:BPMNPlane></di:BPMNDiagram></definitions>`;
+
+test("R9-M1: an empty association direction keeps main's annotated link rendering on editor and static surfaces", { timeout: 120000 }, async () => {
+  const metaOnly = structuredClone(policy);
+  delete metaOnly.presentation.callMarker;
+  // No new presentation token either: the association only carries classification metadata.
+  delete metaOnly.presentation.looks.find(value => value.alias === look).tokens.dataLinkArrow;
+  const { result } = await runInBrowser(fileURLToPath(new URL("./browser/page-r36-presentation.mjs", import.meta.url)),
+    "r36-empty-direction-svg", page => page.evaluate(() => window.edgeWithSvg()),
+    { source: emptyDirectionXml, policy: metaOnly, look, edgeId: "LX-Empty" });
+  const expectedEdge = { dash: "5 5", fill: null, path: null, stroke: "rgb(19, 19, 19)", annotated: true };
+  assert.deepEqual([result.editor, result.static], [expectedEdge, expectedEdge]);
+  // Saved normalized editor and static SVG bytes captured from main (b02c0a81) with the same input and policy.
+  assert.deepEqual([sha(normalizeSvg(result.editorSvg)), sha(normalizeSvg(result.staticSvg))], [
+    "17724ee9afb570a4a71ceb7ac5bef79d3c0be1afbec2e47bd7c461fd6f2cc530",
+    "c3a5f5e8331f0739689d9d44af2e085b04c94f53fb2318a40b9d63470f3e8d28",
+  ]);
+});
+
+test("R9-M2: companion executable evidence ignores the parsing options and never outlives an explicit write", async () => {
+  const options = { businessPolicy: policy };
+  const executableCompanion = source.replace('isExecutable="false"', 'isExecutable="1"');
+  const plain = await parseDefinitions(executableCompanion);
+  assert.equal(plain.elementsById["LX-Other"].isExecutable, false);
+  // Saved output captured from main (b02c0a81) with the same input and policy.
+  assert.equal(sha(await exportDiagram(plain.rootElement, "bpmn", options)),
+    "32140316a1b7be0d7e21ecaed438723f1c7811cba8cedaee9bcb57415ee75384");
+  await assert.rejects(exportDiagram(plain.rootElement, "drawio", options), { code: "multiple-participants" });
+  const moddle = await createModdle().fromXML(executableCompanion);
+  const reference = moddle.elementsById["LX-Other"];
+  assert.equal(reference.isExecutable, false);
+  await assert.rejects(exportDiagram(moddle.rootElement, "drawio", options), { code: "multiple-participants" });
+  // Reading the wire spelling is evidence, not ownership: the first explicit write spends it, and the
+  // caller's own `false` then admits the reference pool exactly as a stored non-executable process does.
+  reference.isExecutable = true;
+  await assert.rejects(exportDiagram(moddle.rootElement, "drawio", options), { code: "multiple-participants" });
+  reference.isExecutable = false;
+  assert.ok((await exportDiagram(moddle.rootElement, "drawio", options)).byteLength > 0);
+});
+
+test("R9-N1: draw.io translates historical SVG dash syntax and falls back deterministically otherwise", async () => {
+  const rows = async tokens => {
+    const options = { businessPolicy: policy, profile: look, tokens };
+    const { rootElement } = await parseDefinitions(relationClasses, options);
+    const cells = [...parser.parseFromString(new TextDecoder().decode(await exportDiagram(rootElement, "drawio", options)),
+      "application/xml").querySelectorAll("mxCell")];
+    const label = new Map(cells.map(cell => [cell.id, cell.getAttribute("value")]));
+    return Object.fromEntries(cells.filter(cell => cell.getAttribute("edge") === "1").map(cell =>
+      [`${label.get(cell.getAttribute("source"))}->${label.get(cell.getAttribute("target"))}`,
+        (cell.getAttribute("style").match(/dashPattern=([^;]*)/) ?? ["", ""])[1]]));
+  };
+  const expected = documentDash => ({
+    "External call->Start": "", "External call->Input": "5 5", "Manual->Step": documentDash, "Step->External call": "1 2",
+  });
+  // The historical comma syntax stays admitted by the policy while draw.io receives space-separated numbers.
+  const comma = structuredClone(policy);
+  comma.presentation.looks.find(value => value.alias === look).tokens.docLinkDash = "5,5";
+  assert.equal(readBusinessPolicy(JSON.stringify(comma)).presentation.looks.find(value => value.alias === look).tokens.docLinkDash, "5,5");
+  for (const [dash, translated] of [["5,5", "5 5"], ["5, 5", "5 5"], ["5 5", "5 5"], ["4", "4"]]) {
+    assert.deepEqual(await rows({ docLinkDash: dash }), expected(translated), dash);
+  }
+  // Unrepresentable patterns keep the profile dash instead of serializing a style draw.io cannot read.
+  for (const dash of ["dash", "5px 2", "-1 2"]) assert.deepEqual(await rows({ docLinkDash: dash }), expected("5 5"), dash);
+});
