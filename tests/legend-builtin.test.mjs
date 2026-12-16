@@ -4,19 +4,18 @@
 //     consumers style;
 // (b) `profile: "legend"` resolves to that data with no `businessPolicy`, and to nothing else: every other
 //     profile id still gets `profile-symbol` without a policy, and an explicit policy always wins;
-// (c) byte parity: the drawings of the two demo files equal the 0.3.0 references, apart from the ids
-//     bpmn-js generates per run (normalised below) and the one attribute 0.4 sets explicitly on the
-//     sub-process marker (`pointer-events="all"`, whose inline style already carries the rule, so the
-//     drawing is the same);
-// (d) the [App]/[Doc] annotation tags draw exactly what the published 0.3.0 tarball draws: the tag prefixes
-//     the annotation data, the linked one badges its activity, neither tag appears in the drawing;
+// (c) byte parity: the drawings of the two demo files equal what the published 0.3.0 package draws, in the
+//     same browser run and on the same diagrams, apart from the ids bpmn-js generates per run (normalised
+//     below) and the one attribute 0.4 sets explicitly on the sub-process marker (`pointer-events="all"`,
+//     whose inline style already carries the rule, so the drawing is the same);
+// (d) the [App]/[Doc] annotation tags draw exactly what the published 0.3.0 package draws, same run: the tag
+//     prefixes the annotation data, the linked one badges its activity, neither tag appears in the drawing;
 // (e) the LIVE canvas (createBpmnCanvas) carries the 0.3 `legend-*` class names as well, and a real click on
 //     a marker hit area still reaches it and is reported as a marker click;
 // (f) the text-size option works on top of it: every drawn size grows by the same 3 px the fixture look
 //     grows by, the strings stay the same once line wrapping is ignored, and the restored classes stay.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { runInBrowser } from "./browser/harness.mjs";
@@ -35,19 +34,14 @@ const stable = (svg) =>
     .replace(/bc[a-z0-9]{5,12}(?=-legend-)/g, "@instance@")
     .replace(/marker-[a-z0-9]{10,}/g, "marker-@random@");
 
-const sha = (text) => createHash("sha256").update(text).digest("hex");
+/** The five diagrams both packages draw: ids and names come from the files, so the set never moves. */
+const DIAGRAMS = ["B.1.0", "Facilities", "IT", "Onboarding employee", "Payroll"];
 
-/** sha256 of the 0.3.0 reference drawings of the two demo files, normalised the same way. */
-const REFERENCE = {
-  "B.1.0": "4ef8d2447481cdb81c9454483ab72db58b62529f8fce49bd7f2903557e1c6811",
-  Facilities: "22be4d6f6f78cc2ab6cd32bd75552e07216060c1aa41c98478e16c99e3df9be3",
-  IT: "dbcc1c6af6d26e50eff150021eb95512042d2b4c007ab0342c981dbe470e1852",
-  "Onboarding employee": "9d541976ac745b10093e5eb651954ef15ca499766c30dc55a0e8b419294090f6",
-  Payroll: "bbac61cf81d33a9d5ab7fccb6745e30aaf0674b6ace364759ed62f994f965877",
-};
+/** name -> saved SVG, for one side of the comparison. */
+const drawings = (diagrams) => new Map(diagrams.map((d) => [d.name, d.svg]));
 
-/** sha256 of the 0.3.0 drawing of the [App]/[Doc] parity diagram, normalised the same way. */
-const PARITY = "79df9a89113f340c9500183cf867e6cfdc5ddbccc07ca767de0beb873ed87f9d";
+/** The reference the drawings are measured against: the package 0.3.0 published, pinned by the devDependency alias. */
+const published = JSON.parse(readFileSync(root + "node_modules/bpmn-canvas-v030/package.json", "utf8"));
 
 const tally = (svg) => [...svg.matchAll(/font-size: ([\d.]+)px/g)].map((m) => Number(m[1])).reduce((out, size) => ({ ...out, [size]: (out[size] ?? 0) + 1 }), {});
 /** Every drawn string in order, line wrapping ignored: the option moves the text, it never rewrites it. */
@@ -116,6 +110,10 @@ test("the published token alias still feeds the look", () => {
   assert.deepEqual(tokensFromOptions({ tokens: { fontSize: 15 }, legendTokens: { fontSize: 9 } }), { fontSize: 15 });
 });
 
+test("the parity reference is the package 0.3.0 published", () => {
+  assert.equal(`${published.name}@${published.version}`, "@sentropic/bpmn-canvas@0.3.0");
+});
+
 test("the restored drawing in a real browser", { timeout: 300000 }, async (t) => {
   const { result } = await runInBrowser(root + "tests/browser/page-legend-builtin.mjs", "legend-builtin", async (page) => {
     const rendered = await page.evaluate(() => window.runBuiltInLook());
@@ -125,11 +123,13 @@ test("the restored drawing in a real browser", { timeout: 300000 }, async (t) =>
     await page.mouse.click(Math.round(x + width / 2), Math.round(y + height / 2));
     return { ...rendered, live, clicks: await page.evaluate(() => window.liveClicks()) };
   });
-  const drawn = new Map([...result.base.b10, ...result.base.c40].map((d) => [d.name, d.svg]));
+  const drawn = drawings([...result.base.b10, ...result.base.c40]);
+  const reference = drawings([...result.published.b10, ...result.published.c40]);
 
-  await t.test("byte parity with the 0.3.0 references", () => {
-    assert.deepEqual([...drawn.keys()].sort(), Object.keys(REFERENCE).sort());
-    for (const [name, expected] of Object.entries(REFERENCE)) assert.equal(sha(stable(drawn.get(name))), expected, name);
+  await t.test("byte parity with the published 0.3.0 package, drawn in the same browser run", () => {
+    assert.deepEqual([...drawn.keys()].sort(), [...DIAGRAMS].sort());
+    assert.deepEqual([...reference.keys()].sort(), [...DIAGRAMS].sort(), "the 0.3.0 package draws the same diagrams");
+    for (const [name, svg] of drawn) assert.equal(stable(svg), stable(reference.get(name)), name);
     assert.ok(drawn.get("B.1.0").includes("legend-task"), "the 0.3 class names are still emitted");
     assert.match(drawn.get("B.1.0"), /-legend-task-gradient"/, "the defs ids carry the look prefix");
     assert.match(drawn.get("B.1.0"), /url\((['"]?)#bc[a-z0-9]+-legend-arrow\1\)/, "the arrow reference follows its def");
@@ -139,7 +139,8 @@ test("the restored drawing in a real browser", { timeout: 300000 }, async (t) =>
 
   await t.test("the [App]/[Doc] tags draw what 0.3.0 drew", () => {
     const svg = result.parity.appDoc[0].svg;
-    assert.equal(sha(stable(svg)), PARITY, "the parity diagram matches the 0.3.0 tarball");
+    const publishedSvg = result.parity.published[0].svg;
+    assert.equal(stable(svg), stable(publishedSvg), "the parity diagram matches the 0.3.0 package, drawn in the same run");
     assert.match(svg, /data-element-id="Act_1"[\s\S]*?<g class="legend-app"/, "the linked [App] annotation badges its activity");
     assert.match(svg, /data-element-id="App_1"[^>]*style="display: none;"/, "the linked [App] annotation itself is hidden");
     assert.deepEqual(
