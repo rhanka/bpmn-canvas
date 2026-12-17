@@ -2,7 +2,7 @@
 // frame.
 //
 // (a) without the option nothing changes: the SVGs and the sizes of the fixture set are the ones the
-//     code before the option drew (the digests below were taken on main, generated ids stripped first),
+//     code before the option drew (compared with the published package that predates the option, drawn in the same browser run, generated ids stripped first),
 //     and an empty configuration draws nothing either;
 // (b) a caller title is drawn in the header, a long one wraps inside it, and the stored diagram name is
 //     drawn only when the caller asks for it;
@@ -40,12 +40,6 @@ const { readDiagramDecorations, planDecorations } = await import(root + "dist/in
 const stable = (svg) => svg.replace(/ id="[^"]*"/g, "").replace(/marker-[a-z0-9]+/g, "marker-X").replace(/url\(["']?#[^)"']+["']?\)/g, "url(#X)");
 
 /** What the code before the option drew, for the same documents, on main. */
-const BASELINE = {
-  "flow:plain": { width: 710, height: 330, sha256: "512b992f4245da33f6f4985cd77f4b7b8ee7209b4d1923692269bfabdb33689e" },
-  "flow:builtin": { width: 710, height: 330, sha256: "490599cd3889b2607da9803a8cd018c57f8380b37b493327b5302adb47bb67ca" },
-  "pool:plain": { width: 990, height: 410, sha256: "65ff43c8aaa167d31f08987fcd0bcad8a86d41e0c8bad71c2f5b42b08e0b2381" },
-  "pool:builtin": { width: 990, height: 410, sha256: "045699522cd6f81ae33bf75b9ca1828f94fa6d152c04cc2fed6408814f1be62b" },
-};
 
 /** The one diagram of a render result. */
 const one = (diagrams) => {
@@ -162,10 +156,11 @@ test("diagram decorations in a real browser", { timeout: 300000 }, async (t) => 
 
   const { result: r, consoleLines } = await runInBrowser(root + "tests/browser/page-diagram-decorations.mjs", "diagram-decorations", async (page) => {
     const render = (xml, options) => page.evaluate(([x, o]) => window.dd.render(x, o), [xml, options]);
-    const out = { base: {}, empty: {}, title: {}, block: {}, banner: {}, key: {}, note: {}, all: [], live: {}, refusal: {} };
+    const out = { base: {}, published: {}, empty: {}, title: {}, block: {}, banner: {}, key: {}, note: {}, all: [], live: {}, refusal: {} };
     for (const [name, xml] of [["flow", FLOW], ["pool", POOL]]) {
       for (const [profile, options] of [["plain", {}], ["builtin", { profile: LOOK }]]) {
         out.base[`${name}:${profile}`] = await render(xml, options);
+        out.published[`${name}:${profile}`] = await page.evaluate(([x, o]) => window.dd.published(x, o), [xml, options]);
         out.empty[`${name}:${profile}`] = await render(xml, { ...options, decorations: {} });
       }
     }
@@ -204,13 +199,14 @@ test("diagram decorations in a real browser", { timeout: 300000 }, async (t) => 
   await t.test("without the option the drawing is the one the code before it drew", () => {
     for (const [key, diagrams] of Object.entries(r.base)) {
       const diagram = one(diagrams);
-      assert.equal(diagram.width, BASELINE[key].width, `${key}: width`);
-      assert.equal(diagram.height, BASELINE[key].height, `${key}: height`);
-      assert.equal(sha(stable(diagram.svg)), BASELINE[key].sha256, `${key}: the SVG bytes`);
+      const before = one(r.published[key]);
+      assert.equal(diagram.width, before.width, `${key}: width`);
+      assert.equal(diagram.height, before.height, `${key}: height`);
+      assert.equal(stable(diagram.svg), stable(before.svg), `${key}: the SVG bytes of the published package`);
       assert.ok(!diagram.svg.includes("data-decoration"), `${key}: no decoration is drawn`);
     }
     for (const [key, diagrams] of Object.entries(r.empty)) {
-      assert.equal(sha(stable(one(diagrams).svg)), BASELINE[key].sha256, `${key}: an empty configuration draws nothing`);
+      assert.equal(stable(one(diagrams).svg), stable(one(r.base[key]).svg), `${key}: an empty configuration draws nothing`);
     }
   });
 
@@ -281,7 +277,7 @@ test("diagram decorations in a real browser", { timeout: 300000 }, async (t) => 
     }
     const off = one(r.key.off).svg;
     assert.equal(count(off, "symbolKey"), 0, "a disabled key draws nothing");
-    assert.equal(sha(stable(off)), BASELINE["flow:plain"].sha256, "a disabled key leaves the drawing untouched");
+    assert.equal(stable(off), stable(one(r.base["flow:plain"]).svg), "a disabled key leaves the drawing untouched");
     const right = rectOf(one(r.key.right).svg, "symbolKeyBox");
     assert.ok(right.x >= 720, "a key on the right starts beside the diagram");
   });

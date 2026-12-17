@@ -2,6 +2,7 @@
 // here, in a real Chromium, on one fixture set. The page only wires the package; the assertions live
 // in the test file.
 import { createBpmnCanvas, renderDiagrams } from "../../dist/index.js";
+import { renderDiagrams as renderPublished } from "bpmn-canvas-v041";
 
 const live = new Map();
 
@@ -11,6 +12,8 @@ const drawings = async (xml, options) => (await renderDiagrams(xml, options)).di
 window.dd = {
   /** The static render of one document with a set of options. */
   render: (xml, options = {}) => drawings(xml, options),
+  /** The same static render by the published package that predates the option, in this browser run. */
+  published: async (xml, options = {}) => (await renderPublished(xml, options)).diagrams.map((d) => ({ id: d.id, name: d.name, svg: d.svg, width: d.width, height: d.height })),
   /** What a refused option looks like from the static render. */
   renderError: async (xml, options) => {
     try {
