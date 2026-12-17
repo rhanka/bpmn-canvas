@@ -34,7 +34,7 @@ const BANNER = "Draft for review";
 /** The name the file stores, which a caller may opt into as the visible title. */
 const STORED_NAME = "Stored diagram name";
 
-const { readDiagramDecorations, planDecorations } = await import(root + "dist/internal/decorations.js");
+const { readDiagramDecorations, planDecorations, decorationMetrics } = await import(root + "dist/internal/decorations.js");
 
 /** The saved SVG without what changes from one run to the next: the ids the engine generates. */
 const stable = (svg) => svg.replace(/ id="[^"]*"/g, "").replace(/marker-[a-z0-9]+/g, "marker-X").replace(/url\(["']?#[^)"']+["']?\)/g, "url(#X)");
@@ -112,6 +112,43 @@ test("an invalid configuration is refused with the field it names", () => {
   refused({ header: null }, "decorations.header");
 });
 
+test("a title block whose rows overflow its columns is refused with the field it names", () => {
+  const refused = (value, path) => assert.throws(() => readDiagramDecorations(value), (error) => {
+    assert.match(String(error?.message ?? error), new RegExp(path.replace(/[.[\]]/g, "\\$&")), `${path}: the error names the field`);
+    return true;
+  });
+  refused({ header: { titleBlock: { width: 240, height: 84, labelWidth: 300, fields: [{ label: "Reference", value: "A-1024" }] } } }, "decorations.header.titleBlock.labelWidth");
+  refused({ header: { titleBlock: { width: 240, height: 84, fields: [{ label: "Reference", value: "Operations department for international logistics" }] } } }, "decorations.header.titleBlock.fields[0].value");
+  refused({ header: { titleBlock: { width: 240, height: 84, labelWidth: 120, fields: [{ label: "Operations department", value: "A-1024" }] } } }, "decorations.header.titleBlock.fields[0].label");
+});
+
+test("look tokens feed the decoration text sizes and families", () => {
+  assert.deepEqual(
+    decorationMetrics({ fontSize: 16, fontFamily: "Example Sans", text: "#111", stroke: "#222", fill: "#fff" }),
+    { fontSize: 16, fontFamily: "Example Sans", text: "#111", line: "#222", fill: "#fff" },
+    "the token mapping keeps the size and the family",
+  );
+  const content = { x: 20, y: 20, width: 700, height: 320 };
+  const fromTokens = planDecorations(content, { header: { title: "Title" } }, decorationMetrics({ fontSize: 16, fontFamily: "Example Sans" }));
+  assert.equal(fromTokens.header?.title?.fontSize, 26, "the title follows the token size");
+  assert.equal(fromTokens.header?.title?.fontFamily, "Example Sans", "the title follows the token family");
+  const fromStyle = planDecorations(content, { header: { title: "Title", style: { fontSize: 30 } } }, {});
+  assert.equal(fromStyle.header?.title?.fontSize, 48, "the title follows the stated header size");
+});
+
+test("a banner height below one line grows to hold its text", () => {
+  const content = { x: 20, y: 20, width: 700, height: 320 };
+  const small = planDecorations(content, { header: { banner: { text: "Draft", height: 10 } } }, {});
+  const banner = small.header?.banner;
+  assert.ok(banner, "the banner is laid out");
+  const needed = banner.text.lines.length * banner.text.fontSize * 1.25 + 12;
+  assert.ok(banner.box.height >= needed, "the band holds the line it draws");
+  assert.ok(banner.text.box.height >= banner.text.lines.length * banner.text.fontSize * 1.25, "the text box holds its lines");
+  assert.ok(banner.text.box.y >= banner.box.y && banner.text.box.y + banner.text.box.height <= banner.box.y + banner.box.height, "the text box sits inside the band");
+  const kept = planDecorations(content, { header: { banner: { text: "Draft", height: 30 } } }, {});
+  assert.equal(kept.header?.banner?.box.height, 30, "a stated height that fits is kept");
+});
+
 test("the header sits above the content and the key below or beside it", () => {
   const content = { x: 20, y: 20, width: 700, height: 320 };
   const header = planDecorations(content, { header: { title: TITLE, titleBlock: { width: 200, height: 60, fields: [{ label: "Reference", value: "A-1024" }] } } }, {});
@@ -156,7 +193,7 @@ test("diagram decorations in a real browser", { timeout: 300000 }, async (t) => 
 
   const { result: r, consoleLines } = await runInBrowser(root + "tests/browser/page-diagram-decorations.mjs", "diagram-decorations", async (page) => {
     const render = (xml, options) => page.evaluate(([x, o]) => window.dd.render(x, o), [xml, options]);
-    const out = { base: {}, published: {}, empty: {}, title: {}, block: {}, banner: {}, key: {}, note: {}, all: [], live: {}, refusal: {} };
+    const out = { base: {}, published: {}, empty: {}, title: {}, block: {}, banner: {}, key: {}, note: {}, all: [], live: {}, liveStored: {}, refusal: {} };
     for (const [name, xml] of [["flow", FLOW], ["pool", POOL]]) {
       for (const [profile, options] of [["plain", {}], ["builtin", { profile: LOOK }]]) {
         out.base[`${name}:${profile}`] = await render(xml, options);
@@ -169,6 +206,7 @@ test("diagram decorations in a real browser", { timeout: 300000 }, async (t) => 
     out.title.long = await render(FLOW, { decorations: { header: { title: LONG_TITLE } } });
     out.title.none = await render(FLOW, { decorations: { header: {} } });
     out.title.stored = await render(FLOW, { decorations: { header: { title: { fromDiagramName: true } } } });
+    out.title.tokens = await render(FLOW, { profile: LOOK, tokens: { fontSize: 16, fontFamily: "Example Sans" }, decorations: { header: { title: TITLE } } });
     out.block.fields = await render(FLOW, { decorations: { header: { titleBlock: TITLE_BLOCK } } });
     out.banner.with = await render(FLOW, { decorations: { header: { title: TITLE, banner: { text: BANNER } } } });
     out.banner.without = out.title.plain;
@@ -179,9 +217,12 @@ test("diagram decorations in a real browser", { timeout: 300000 }, async (t) => 
     out.note.annotated = await render(FLOW, { profile: LOOK, decorations: { note: { enabled: true } } });
     out.note.bracket = await render(FLOW, { profile: LOOK });
     out.note.upstream = await render(FLOW, { decorations: { note: { enabled: true } } });
+    out.note.styled = await render(FLOW, { decorations: { note: { enabled: true, style: { fontSize: 24, fontFamily: "Example Sans", fontWeight: 700 } } } });
+    out.note.padded = await render(FLOW, { decorations: { note: { enabled: true, style: { padding: 80 } } } });
     out.all = await render(FLOW, { decorations: DECORATED });
     out.refusal.render = await page.evaluate(([x]) => window.dd.renderError(x, { decorations: { header: { titleBlock: { width: -4 } } } }), [FLOW]);
     out.refusal.canvas = await page.evaluate(([x]) => window.dd.canvasError(x, { decorations: { symbolKey: { entries: [{ symbol: "task" }] } } }), [FLOW]);
+    out.refusal.leak = await page.evaluate(([x]) => window.dd.refusedRender(x, { decorations: { header: { title: 42 } } }), [FLOW]);
     // The live canvas: the fit has to include the decorations, and the export has to carry them.
     const mounted = await page.evaluate(([x, o]) => window.dd.mount(x, o), [FLOW, { decorations: DECORATED }]);
     await page.evaluate((id) => window.dd.fit(id), mounted.id);
@@ -192,6 +233,14 @@ test("diagram decorations in a real browser", { timeout: 300000 }, async (t) => 
       viewbox: await page.evaluate((id) => window.dd.viewbox(id), mounted.id),
     };
     await page.evaluate((id) => window.dd.destroy(id), mounted.id);
+    // The live canvas with only the stored-name title: the fit has to contain that header too.
+    const storedMounted = await page.evaluate(([x, o, s]) => window.dd.mount(x, o, s), [FLOW, { decorations: { header: { title: { fromDiagramName: true } } } }, { width: 900, height: 340 }]);
+    await page.evaluate((id) => window.dd.fit(id), storedMounted.id);
+    out.liveStored = {
+      state: storedMounted.state,
+      boxes: await page.evaluate((id) => window.dd.boxes(id), storedMounted.id),
+    };
+    await page.evaluate((id) => window.dd.destroy(id), storedMounted.id);
     return out;
   });
   assert.deepEqual(consoleLines.filter((line) => line.startsWith("[pageerror]")), [], "no page error");
@@ -237,6 +286,16 @@ test("diagram decorations in a real browser", { timeout: 300000 }, async (t) => 
     assert.ok(!one(r.base["flow:plain"]).svg.includes(STORED_NAME), "the stored name stays metadata");
     assert.equal(one(r.base["flow:plain"]).name, STORED_NAME, "the render result still carries the stored name");
     assert.ok(one(r.title.stored).svg.includes(STORED_NAME), "the opt-in draws the stored name");
+  });
+
+  await t.test("token size and family reach the header title", () => {
+    const svg = one(r.title.tokens).svg;
+    const at = svg.indexOf('data-decoration="title"');
+    assert.ok(at > 0, "the title is drawn");
+    const end = svg.indexOf("data-decoration=", at + 1);
+    const drawn = svg.slice(at, end < 0 ? undefined : end);
+    assert.match(drawn, /font-size: 26px/, "the title is drawn at the size the token derives");
+    assert.ok(drawn.includes("Example Sans"), "the title is drawn in the token family");
   });
 
   await t.test("a title block draws its fields at the dimensions the caller states", () => {
@@ -297,6 +356,24 @@ test("diagram decorations in a real browser", { timeout: 300000 }, async (t) => 
     assert.ok(one(r.note.upstream).svg.includes('data-decoration="noteFrame"'), "the frame is a decoration of the drawing, not of one look");
   });
 
+  await t.test("the note text follows the stated note style", () => {
+    const note = fragment(one(r.note.styled).svg, "Note");
+    assert.match(note, /font-size: 24px/, "the note text is drawn at the stated size");
+    assert.ok(note.includes("Example Sans"), "the note text is drawn in the stated family");
+    assert.match(note, /font-weight: 700/, "the note text is drawn at the stated weight");
+  });
+
+  await t.test("note padding larger than the annotation keeps its text inside the frame", () => {
+    const note = fragment(one(r.note.padded).svg, "Note");
+    const moved = /<text[^>]*transform="translate\(([\d.]+) ([\d.]+)\)"[^>]*>(.*?)<\/text>/.exec(note);
+    assert.ok(moved, "the note text is placed by a translation");
+    const padX = Number(moved[1]);
+    const padY = Number(moved[2]);
+    assert.ok(padX <= (220 - 1) / 2 && padY <= (60 - 1) / 2, "the placement stays within the frame");
+    const baseline = Number(/<tspan[^>]*\sy="([\d.-]+)"/.exec(moved[3])?.[1]);
+    assert.ok(Number.isFinite(baseline) && padY + baseline >= 0 && padY + baseline <= 60, "the text baseline stays inside the frame height");
+  });
+
   await t.test("every decoration is inside the exported viewBox", () => {
     const svg = one(r.all).svg;
     const [vx, vy, vw, vh] = viewBoxOf(svg);
@@ -329,8 +406,21 @@ test("diagram decorations in a real browser", { timeout: 300000 }, async (t) => 
     assert.ok(r.live.viewbox.width > 0 && r.live.viewbox.height > 0, "the canvas has a viewbox");
   });
 
+  await t.test("the live fit contains a header that holds only the stored-name title", () => {
+    assert.equal(r.liveStored.state, "ready");
+    const { canvas, parts } = r.liveStored.boxes;
+    const frame = parts.find((p) => p.part === "headerFrame");
+    const title = parts.find((p) => p.part === "title");
+    assert.ok(frame && title, "the header and its title are drawn");
+    const outer = { x: 0, y: 0, width: canvas.width, height: canvas.height };
+    assert.ok(inside(frame, outer), "the header frame is inside the canvas after the fit");
+    assert.ok(inside(title, outer), "the title is inside the canvas after the fit");
+  });
+
   await t.test("an invalid configuration is refused by both entries, with the field it names", () => {
     assert.match(r.refusal.render, /decorations\.header\.titleBlock\.width/, "the static render names the width");
     assert.match(r.refusal.canvas, /decorations\.symbolKey\.entries\[0\]\.caption/, "the canvas names the caption");
+    assert.match(r.refusal.leak.message, /decorations\.header\.title/, "the refused static render names the title");
+    assert.equal(r.refusal.leak.after, r.refusal.leak.before, "a refused static render leaves nothing in the body");
   });
 });

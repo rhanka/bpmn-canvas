@@ -23,6 +23,17 @@ window.dd = {
       return String(error?.message ?? error);
     }
   },
+  /** A refused static render, with the body child count before and after it. */
+  refusedRender: async (xml, options) => {
+    const before = document.body.childElementCount;
+    let message = null;
+    try {
+      await renderDiagrams(xml, options);
+    } catch (error) {
+      message = String(error?.message ?? error);
+    }
+    return { message, before, after: document.body.childElementCount };
+  },
   /** What a refused option looks like from the live canvas (the constructor is synchronous). */
   canvasError: (xml, options) => {
     const host = document.createElement("div");

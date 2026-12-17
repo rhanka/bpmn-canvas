@@ -733,7 +733,8 @@ export class CanvasController implements BpmnCanvasHandle {
       const measured = palette && palette.width > 0 ? palette.right - left + 8 : 0;
       // The decorations are drawn outside the drawing: the fit has to contain their box too, or a header would be
       // cropped away as soon as the canvas is fitted.
-      const decorations = this.decorations === undefined ? null : planDecorations(contentBounds(shapes), this.decorations, decorationMetrics(this.activeProfile?.tokens)).bounds;
+      const activeName = this.diagrams.find((entry) => entry.id === this.activeId)?.name;
+      const decorations = this.decorations === undefined ? null : planDecorations(contentBounds(shapes), this.decorations, decorationMetrics(this.activeProfile?.tokens), activeName).bounds;
       const view = initialView(shapes, canvas.getSize(), inset ?? Math.max(measured, (this.activeProfile?.paletteFloor ?? 0)), mode === "whole", decorations);
       if (!view) canvas.zoom("fit-viewport", "auto");
       else canvas.viewbox(view.viewbox);

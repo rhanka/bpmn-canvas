@@ -185,14 +185,22 @@ function readHeader(value: unknown): void {
   }
   if (header.titleBlock !== undefined) {
     const block = closed(header.titleBlock, "header.titleBlock", ["width", "height", "fields", "style", "labelWidth"]);
-    number(block.width, "header.titleBlock.width", 0, true);
+    const blockWidth = number(block.width, "header.titleBlock.width", 0, true);
     number(block.height, "header.titleBlock.height", 0, true);
-    if (block.labelWidth !== undefined) number(block.labelWidth, "header.titleBlock.labelWidth", 0, true);
+    const statedLabelWidth = block.labelWidth === undefined ? undefined : number(block.labelWidth, "header.titleBlock.labelWidth", 0, true);
+    const labelWidth = statedLabelWidth ?? Math.round(blockWidth * 0.45);
+    if (labelWidth >= blockWidth) refuse("header.titleBlock.labelWidth", `less than the block width of ${blockWidth}`, statedLabelWidth);
+    const blockStyle = isObject(block.style) ? block.style : undefined;
+    const headerStyle = isObject(header.style) ? header.style : undefined;
+    const blockSize = isNumber(blockStyle?.fontSize) ? blockStyle.fontSize : Math.max(9, Math.round((isNumber(headerStyle?.fontSize) ? headerStyle.fontSize : DEFAULT_FONT_SIZE) - 1));
+    const labelBold = isNumber(blockStyle?.fontWeight) && blockStyle.fontWeight >= 600;
     if (!Array.isArray(block.fields)) refuse("header.titleBlock.fields", "an array of label/value rows", block.fields);
     block.fields.forEach((field, index) => {
       const row = closed(field, `header.titleBlock.fields[${index}]`, ["label", "value"]);
-      text(row.label, `header.titleBlock.fields[${index}].label`);
-      text(row.value, `header.titleBlock.fields[${index}].value`);
+      const label = text(row.label, `header.titleBlock.fields[${index}].label`);
+      const value = text(row.value, `header.titleBlock.fields[${index}].value`);
+      if (estimateWidth(label, blockSize, labelBold) > labelWidth - 6) refuse(`header.titleBlock.fields[${index}].label`, `a width of at most ${labelWidth - 6} at the block size`, label);
+      if (estimateWidth(value, blockSize) > blockWidth - labelWidth - 6) refuse(`header.titleBlock.fields[${index}].value`, `a width of at most ${blockWidth - labelWidth - 6} at the block size`, value);
     });
     if (block.style !== undefined) readStyle(block.style, "header.titleBlock.style", STYLE_KEYS);
   }
@@ -317,8 +325,10 @@ const frameOf = (style: { fill?: string; stroke?: string; strokeWidth?: number }
  * The paint a decoration inherits from the look of the drawing, so a header is not a foreign body on a re-tinted
  * diagram. An absent token keeps the neutral default of the decoration.
  */
-export function decorationMetrics(tokens?: { text?: string; stroke?: string; fill?: string } | undefined): DecorationMetrics {
+export function decorationMetrics(tokens?: { text?: string; stroke?: string; fill?: string; fontSize?: number; fontFamily?: string } | undefined): DecorationMetrics {
   return {
+    ...(tokens?.fontSize === undefined ? {} : { fontSize: tokens.fontSize }),
+    ...(tokens?.fontFamily === undefined ? {} : { fontFamily: tokens.fontFamily }),
     ...(tokens?.text === undefined ? {} : { text: tokens.text }),
     ...(tokens?.stroke === undefined ? {} : { line: tokens.stroke }),
     ...(tokens?.fill === undefined ? {} : { fill: tokens.fill }),
@@ -343,7 +353,7 @@ function titleText(header: HeaderDecorations, diagramName: string | undefined): 
 }
 
 function planHeader(content: DecorationBox, header: HeaderDecorations, metrics: DecorationMetrics, diagramName: string | undefined): HeaderPlan | undefined {
-  const fontSize = metrics.fontSize ?? DEFAULT_FONT_SIZE;
+  const fontSize = header.style?.fontSize ?? metrics.fontSize ?? DEFAULT_FONT_SIZE;
   const fontFamily = metrics.fontFamily ?? DEFAULT_FONT_FAMILY;
   const gap = header.gap ?? GAP;
   const title = titleText(header, diagramName);
@@ -353,7 +363,6 @@ function planHeader(content: DecorationBox, header: HeaderDecorations, metrics: 
 
   const bannerStyle = banner?.style;
   const bannerFontSize = bannerStyle?.fontSize ?? fontSize;
-  const bannerHeight = banner === undefined ? 0 : banner.height ?? Math.ceil(bannerFontSize * LEADING + 2 * 6);
   const titleFontSize = Math.round(fontSize * 1.6);
   const titleFontWeight = header.style?.fontWeight ?? 700;
   const blockFontSize = Math.max(9, Math.round(fontSize - 1));
@@ -366,6 +375,9 @@ function planHeader(content: DecorationBox, header: HeaderDecorations, metrics: 
     banner === undefined ? 0 : estimateWidth(banner.text, bannerFontSize, bannerStyle?.fontWeight !== undefined) + 2 * PADDING,
     title === undefined ? 0 : Math.min(estimateWidth(title, titleFontSize, true), 520) + 2 * PADDING,
   );
+  const bannerLines = banner === undefined ? [] : wrapEstimate(banner.text, bannerFontSize, width - 2 * PADDING, bannerStyle?.fontWeight !== undefined);
+  // A stated band height below one line grows to hold the text it draws.
+  const bannerHeight = banner === undefined ? 0 : Math.max(banner.height ?? 0, Math.ceil(bannerLines.length * bannerFontSize * LEADING + 12));
   const titleBoxWidth = Math.max(MIN_TITLE_WIDTH, width - 2 * PADDING - blockGap - blockWidth);
   const titleLines = title === undefined ? [] : wrapEstimate(title, titleFontSize, titleBoxWidth, true);
   const titleTextHeight = titleLines.length === 0 ? 0 : Math.ceil(titleLines.length * titleFontSize * LEADING);
@@ -383,7 +395,7 @@ function planHeader(content: DecorationBox, header: HeaderDecorations, metrics: 
         box: { x: box.x, y: box.y, width, height: bannerHeight },
         text: {
           box: { x: box.x + PADDING, y: box.y + 6, width: width - 2 * PADDING, height: Math.max(1, bannerHeight - 12) },
-          lines: wrapEstimate(banner.text, bannerFontSize, width - 2 * PADDING, bannerStyle?.fontWeight !== undefined),
+          lines: bannerLines,
           fontSize: bannerFontSize,
           fontWeight: bannerStyle?.fontWeight ?? 400,
           color: bannerStyle?.color ?? color,

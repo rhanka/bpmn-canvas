@@ -286,18 +286,23 @@ export class NoteFrameRenderer extends BaseRenderer {
     });
     svgAppend(group, frame);
     const padding = style.padding ?? 6;
+    const padX = Math.min(padding, Math.max(0, (element.width - 1) / 2));
+    const padY = Math.min(padding, Math.max(0, (element.height - 1) / 2));
+    const noteSize = style.fontSize ?? this.tokens?.fontSize;
+    const noteFamily = style.fontFamily ?? this.tokens?.fontFamily;
     const text = this.textRenderer.createText(String(element.businessObject?.text ?? ""), {
-      box: { width: Math.max(1, element.width - 2 * padding), height: Math.max(1, element.height - 2 * padding) },
+      box: { width: Math.max(1, element.width - 2 * padX), height: Math.max(1, element.height - 2 * padY) },
       align: "left-middle",
       padding: 0,
       style: {
         fill: style.color ?? this.metrics.text ?? "black",
-        ...(this.tokens?.fontSize === undefined ? {} : { fontSize: this.tokens.fontSize }),
-        ...(this.tokens?.fontFamily === undefined ? {} : { fontFamily: this.tokens.fontFamily }),
+        ...(noteSize === undefined ? {} : { fontSize: noteSize }),
+        ...(noteFamily === undefined ? {} : { fontFamily: noteFamily }),
+        ...(style.fontWeight === undefined ? {} : { fontWeight: style.fontWeight }),
       },
     });
     svgClasses(text).add("djs-label");
-    set(text, { transform: `translate(${padding} ${padding})` });
+    set(text, { transform: `translate(${padX} ${padY})` });
     svgAppend(group, text);
     svgAppend(parentGfx, group);
     return group;
