@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+- Added: the `decorations` option of `createBpmnCanvas` and `renderDiagrams`, an opt-in set of diagram
+  decorations drawn in the layer of the diagram: a `header` above it (a `title`, either the caller text or
+  `{ fromDiagramName: true }` for the name the document stores; a `titleBlock` cartouche of caller-defined
+  label/value rows at caller-defined dimensions; a `banner` of caller content above them), a `symbolKey` of
+  caller-defined entries and captions placed `below` or `right` of the diagram, and a `note` frame that draws
+  a plain text annotation as a closed dashed rectangle instead of the bracket of the engine. Every part takes
+  a `style` and falls back to the look tokens of the drawing. The decorations sit inside the exported viewBox
+  and inside the viewport the fit of the live canvas sets. The configuration is a closed shape, refused with
+  an error that names the field. Nothing is drawn without the option: no module is registered and every
+  existing output stays byte-identical.
+
 ## 0.4.1
 
 - Added: the built-in `legend` profile. `renderDiagrams(xml, { profile: "legend" })` and

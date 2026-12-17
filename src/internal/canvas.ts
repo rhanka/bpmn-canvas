@@ -15,7 +15,9 @@ import type {
   ProfileOptions,
   CanvasSnapshot,
 } from "../types.js";
-import type { BpmnCanvasLayoutService } from "./contracts.js";
+import type { BpmnCanvasLayoutService, DiagramDecorations } from "./contracts.js";
+import { DiagramDecorationsModule } from "./decoration-view.js";
+import { decorationMetrics, planDecorations, readDiagramDecorations } from "./decorations.js";
 import { analyzeDefinitions, classifyWarnings, hasXmlComment, isLossy } from "./diagnostics.js";
 import { diagramName, loadEngine, loadProfile, newInstanceId, profileConfig } from "./engine.js";
 import type { DefinitionsLike, EventBusLike, ModdleLike, ViewerLike } from "./engine.js";
@@ -30,9 +32,8 @@ import { lookTokensFromOptions, resolveTextStyles } from "./text-style.js";
 function switchTokens(tokens: Partial<AnnotatedTokens> | undefined): Partial<AnnotatedTokens> | undefined {
   return tokens && Object.keys(tokens).length > 0 ? tokens : undefined;
 }
-import { initialView } from "./viewbox.js";
+import { contentBounds, initialView, shapesOf } from "./viewbox.js";
 import { isRedo, isUndo } from "diagram-js/lib/features/keyboard/KeyboardUtil.js";
-import type { ShapeLike } from "./viewbox.js";
 
 export function abortError(): Error {
   const e = new Error("Operation aborted: superseded or canvas destroyed");
@@ -132,8 +133,12 @@ export class CanvasController implements BpmnCanvasHandle {
    */
   private history: { past: string[]; future: string[] } = { past: [], future: [] };
   private capturing = false;
+  /** The opt-in decorations, checked once: absent means the decoration module is never registered. */
+  private readonly decorations: DiagramDecorations | undefined;
 
   constructor(host: HTMLElement, options: BpmnCanvasOptions) {
+    // Refused before anything is created, so a bad configuration never leaves a half-built canvas behind.
+    this.decorations = options.decorations === undefined ? undefined : readDiagramDecorations(options.decorations);
     this.host = host;
     this.options = options;
     this.hostReadOnly = options.readOnly === true;
@@ -329,8 +334,8 @@ export class CanvasController implements BpmnCanvasHandle {
     const text = resolveTextStyles(this.currentOptions());
     const modeler = new engine.Modeler({
       container: this.root,
-      additionalModules: [ReadOnlyModule, PaletteSupportModule, ...profile.modelerModules, ...layout, ...(text.titleFontSize === undefined ? [] : [LaneTitleModule])],
-      bpmnCanvas: profileConfig(this.instanceId, profile, this.options.paletteColumns, this.options.ioSetSelections, text),
+      additionalModules: [ReadOnlyModule, PaletteSupportModule, ...profile.modelerModules, ...layout, ...(text.titleFontSize === undefined ? [] : [LaneTitleModule]), ...(this.decorations ? [DiagramDecorationsModule] : [])],
+      bpmnCanvas: profileConfig(this.instanceId, profile, this.options.paletteColumns, this.options.ioSetSelections, text, this.decorations),
       ...(text.textRenderer ? { textRenderer: text.textRenderer } : {}),
       ...(limits ? { zoomScroll: { ...(limits.min !== undefined ? { minZoom: limits.min } : {}), ...(limits.max !== undefined ? { maxZoom: limits.max } : {}) } } : {}),
     });
@@ -722,19 +727,14 @@ export class CanvasController implements BpmnCanvasHandle {
     if (this.destroyed || !modeler || this.diagrams.length === 0) return;
     const canvas = modeler.get<CanvasLike>("canvas");
     try {
-      const shapes: ShapeLike[] = [];
-      for (const e of modeler.get<RegistryLike>("elementRegistry").getAll()) {
-        if (e.type === "bpmn:Process" || e.type === "bpmn:Collaboration") continue;
-        if (typeof e.x === "number" && typeof e.y === "number" && typeof e.width === "number" && typeof e.height === "number") {
-          shapes.push({ x: e.x, y: e.y, width: e.width, height: e.height, type: e.type });
-        } else if (Array.isArray(e.waypoints)) {
-          for (const wp of e.waypoints) shapes.push({ x: wp.x, y: wp.y, width: 1, height: 1, type: e.type });
-        }
-      }
+      const shapes = shapesOf(modeler.get<RegistryLike>("elementRegistry").getAll());
       const palette = this.root.querySelector(".djs-palette")?.getBoundingClientRect();
       const left = this.root.getBoundingClientRect().left;
       const measured = palette && palette.width > 0 ? palette.right - left + 8 : 0;
-      const view = initialView(shapes, canvas.getSize(), inset ?? Math.max(measured, (this.activeProfile?.paletteFloor ?? 0)), mode === "whole");
+      // The decorations are drawn outside the drawing: the fit has to contain their box too, or a header would be
+      // cropped away as soon as the canvas is fitted.
+      const decorations = this.decorations === undefined ? null : planDecorations(contentBounds(shapes), this.decorations, decorationMetrics(this.activeProfile?.tokens)).bounds;
+      const view = initialView(shapes, canvas.getSize(), inset ?? Math.max(measured, (this.activeProfile?.paletteFloor ?? 0)), mode === "whole", decorations);
       if (!view) canvas.zoom("fit-viewport", "auto");
       else canvas.viewbox(view.viewbox);
       this.fittedOnce = true;

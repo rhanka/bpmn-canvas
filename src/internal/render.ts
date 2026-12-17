@@ -1,5 +1,7 @@
 import type { Diagnostic, RenderOptions, RenderResult, RenderedDiagram } from "../types.js";
 import { abortError } from "./canvas.js";
+import { DiagramDecorationsModule } from "./decoration-view.js";
+import { readDiagramDecorations } from "./decorations.js";
 import { analyzeDefinitions, classifyWarnings, hasXmlComment } from "./diagnostics.js";
 import { diagramName, loadProfile, loadViewer, newInstanceId, profileConfig } from "./engine.js";
 import type { ModdleLike } from "./engine.js";
@@ -31,10 +33,11 @@ export async function renderDiagrams(xml: string, options: RenderOptions = {}): 
   // and the drawing share them.
   const text = resolveTextStyles(options);
   const instanceId = newInstanceId();
+  const decorations = options.decorations === undefined ? undefined : readDiagramDecorations(options.decorations);
   const viewer = new Viewer({
     container: host,
-    additionalModules: [...profile.viewerModules, ...(text.titleFontSize === undefined ? [] : [LaneTitleModule])],
-    bpmnCanvas: profileConfig(instanceId, profile, undefined, undefined, text),
+    additionalModules: [...profile.viewerModules, ...(text.titleFontSize === undefined ? [] : [LaneTitleModule]), ...(decorations ? [DiagramDecorationsModule] : [])],
+    bpmnCanvas: profileConfig(instanceId, profile, undefined, undefined, text, decorations),
     ...(text.textRenderer ? { textRenderer: text.textRenderer } : {}),
   });
   try {

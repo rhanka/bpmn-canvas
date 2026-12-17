@@ -12,6 +12,8 @@ export interface BpmnCanvasConfig {
   readonly ioSetSelections?: Readonly<Record<string, string>>;
   /** Unique per canvas instance. Prefix every DOM id, SVG marker and gradient id with it. */
   readonly instanceId: string;
+  /** Opt-in decorations of the drawing: header, symbol key and note frame. Absent: nothing is drawn. */
+  readonly decorations?: DiagramDecorations;
   readonly lookTokens?: AnnotatedTokens;
   readonly namedTokens?: readonly string[];
   readonly renderer?: string;
@@ -100,6 +102,112 @@ export interface AnnotatedTokens {
 }
 
 export type * from "./published-token-type.js";
+
+/** One symbol a symbol key can draw: one per kind of the drawing, plus the text annotation. */
+export type DiagramSymbolKind =
+  | "task"
+  | "subprocess"
+  | "event"
+  | "gateway"
+  | "external"
+  | "data"
+  | "document"
+  | "application"
+  | "lane"
+  | "pool"
+  | "note";
+
+/** Paint and text of one decoration. A field left out follows the look tokens, or a neutral default. */
+export interface DecorationStyle {
+  readonly fill?: string;
+  readonly stroke?: string;
+  readonly strokeWidth?: number;
+  /** Text colour. */
+  readonly color?: string;
+  readonly fontFamily?: string;
+  readonly fontSize?: number;
+  readonly fontWeight?: number;
+}
+
+export interface HeaderBanner {
+  /** The caller's own line, drawn above the title block. */
+  readonly text: string;
+  /** Band height in px. Absent: derived from the text style. */
+  readonly height?: number;
+  readonly style?: DecorationStyle;
+}
+
+export interface TitleBlockField {
+  readonly label: string;
+  readonly value: string;
+}
+
+/** The cartouche of the header: caller-defined rows at caller-defined dimensions. */
+export interface HeaderTitleBlock {
+  readonly width: number;
+  readonly height: number;
+  readonly fields: readonly TitleBlockField[];
+  readonly style?: DecorationStyle;
+  /** Width of the label column, in px. Absent: a share of `width`. */
+  readonly labelWidth?: number;
+}
+
+export interface HeaderDecorations {
+  /** Visible title: the caller's text, or an explicit opt-in to the name the document stores. */
+  readonly title?: string | { readonly fromDiagramName: true };
+  readonly banner?: HeaderBanner;
+  readonly titleBlock?: HeaderTitleBlock;
+  readonly style?: DecorationStyle;
+  /** Gap between the header and the diagram, in px (default 16). */
+  readonly gap?: number;
+}
+
+export interface SymbolKeyEntry {
+  readonly symbol: DiagramSymbolKind;
+  readonly caption: string;
+}
+
+export interface SymbolKeyStyle extends DecorationStyle {
+  /** Edge of one drawn symbol, in px. */
+  readonly symbolSize?: number;
+  /** Gap between two entries of a row, or between two stacked entries. */
+  readonly columnGap?: number;
+  /** Gap between two rows of a wrapped key. */
+  readonly rowGap?: number;
+}
+
+/** A key of the symbols of the drawing: caller-defined entries and captions. */
+export interface SymbolKeyDecorations {
+  /** False draws no key at all. Default true. */
+  readonly enabled?: boolean;
+  readonly entries: readonly SymbolKeyEntry[];
+  readonly style?: SymbolKeyStyle;
+  /** `below` the diagram (default) or `right` of it. */
+  readonly placement?: "below" | "right";
+  /** Gap between the diagram and the key, in px (default 16). */
+  readonly gap?: number;
+}
+
+export interface NoteStyle extends DecorationStyle {
+  /** `stroke-dasharray` of the frame (default `6 4`). */
+  readonly dash?: string;
+  /** Inner padding of the text, in px (default 6). */
+  readonly padding?: number;
+}
+
+/** The closed dashed frame of a plain text annotation, in place of the bracket of the engine. */
+export interface NoteDecorations {
+  /** False keeps the engine bracket. Default true. */
+  readonly enabled?: boolean;
+  readonly style?: NoteStyle;
+}
+
+/** Opt-in decorations of a drawing. Without this option every output stays as it was. */
+export interface DiagramDecorations {
+  readonly header?: HeaderDecorations;
+  readonly symbolKey?: SymbolKeyDecorations;
+  readonly note?: NoteDecorations;
+}
 
 export interface ProfileDefinition {
   readonly businessPolicy?: BusinessPolicy;

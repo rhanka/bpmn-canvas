@@ -3,9 +3,37 @@ import type { BusinessPolicy } from "./internal/business-policy.js";
 
 import type { AnnotatedTokens } from "./internal/contracts.js";
 import type { LegendTokens } from "./internal/contracts.js";
+import type {
+  DecorationStyle,
+  DiagramDecorations,
+  DiagramSymbolKind,
+  HeaderBanner,
+  HeaderDecorations,
+  HeaderTitleBlock,
+  NoteDecorations,
+  NoteStyle,
+  SymbolKeyDecorations,
+  SymbolKeyEntry,
+  SymbolKeyStyle,
+  TitleBlockField,
+} from "./internal/contracts.js";
 
 export type { AnnotatedTokens };
 export type { LegendTokens };
+export type {
+  DecorationStyle,
+  DiagramDecorations,
+  DiagramSymbolKind,
+  HeaderBanner,
+  HeaderDecorations,
+  HeaderTitleBlock,
+  NoteDecorations,
+  NoteStyle,
+  SymbolKeyDecorations,
+  SymbolKeyEntry,
+  SymbolKeyStyle,
+  TitleBlockField,
+};
 /** Opaque look id: the alias of an injected look. Without one, upstream bpmn-js draws the diagram. */
 export type ProfileId = string;
 
@@ -229,6 +257,13 @@ export interface BpmnCanvasOptions {
    * Used with `styles: "auto"` only; the first canvas of a document sets the fonts for that document.
    */
   readonly assetBase?: string;
+  /**
+   * Opt-in decorations of the drawing: a header above the diagram (a caller title, a title block of label/value
+   * rows, a banner), a symbol key below or beside it, and a closed dashed frame for a plain text annotation.
+   * Without this option nothing is drawn at all, and the drawing is the one of a canvas without decorations. The
+   * configuration is a closed shape: an unknown field or a missing dimension is refused when the canvas is created.
+   */
+  readonly decorations?: DiagramDecorations;
   readonly onChange?: (change: BpmnChange) => void;
   readonly onDiagnostic?: (diagnostic: Diagnostic) => void;
   readonly onStateChange?: (state: CanvasState) => void;
@@ -294,6 +329,8 @@ export interface RenderOptions {
   readonly textRenderer?: TextRendererOptions;
   /** Diagrams whose SVG is smaller than this edge length in px are reported as `filtered-small` (default 20). */
   readonly minSize?: number;
+  /** The same opt-in decorations as `BpmnCanvasOptions.decorations`, drawn into every rendered SVG. */
+  readonly decorations?: DiagramDecorations;
   readonly signal?: AbortSignal;
 }
 
