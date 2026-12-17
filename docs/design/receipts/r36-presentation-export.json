@@ -1,0 +1,215 @@
+{
+  "format": "r36-presentation-export/1",
+  "baseCommit": "b02c0a81",
+  "predecessor": {
+    "path": "docs/design/receipts/r36-model-geometry.json",
+    "bytes": 4912,
+    "sha256": "580884eb87bf5f47355247ee3d82762987a472769a56ceb4da052e3113dc89ac"
+  },
+  "supersedesFiles": [
+    {
+      "path": "tests/fixtures/layout-corpus/VERSION",
+      "reason": "Record the shared application measurement source digest.",
+      "old": {
+        "bytes": 325,
+        "sha256": "6fea7740358524aae528a866fce2637ece4d1ff9930bea68605575357cca51a5"
+      },
+      "new": {
+        "bytes": 325,
+        "sha256": "6760c692f0da2303b915c6c723797c83b63e3774329ab6db6c378dbfb4a216e6"
+      }
+    },
+    {
+      "path": "docs/design/profile-externalization-scope.json",
+      "reason": "Bind the rebuilt distribution and scope scan.",
+      "old": {
+        "bytes": 2640881,
+        "sha256": "0d8c03ab92df754947441fb70a03d1a533d7fe85abee6fa2535889d59f2c80c3"
+      },
+      "new": {
+        "bytes": 2640853,
+        "sha256": "9a2919624a70599ed544894b41842e81c5b1713ce82ffe1068070e16694294a4"
+      }
+    },
+    {
+      "path": "docs/design/receipts/block-b2-p1-scope-successor.json",
+      "reason": "Bind the regenerated scope for the existing verification.",
+      "old": {
+        "bytes": 1225,
+        "sha256": "e2face154a65738b743e19f28b4f8fa573c9c15c26c84b96ecfc6bce8c7d5e75"
+      },
+      "new": {
+        "bytes": 1225,
+        "sha256": "55c95da9ddd7d6a65d27639386c52443b1a8451798eb9281331148c963788186"
+      }
+    },
+    {
+      "path": "tests/x24-externalization-seal.test.mjs",
+      "reason": "Verify the second receipt and preserve the earlier pin chain.",
+      "old": {
+        "bytes": 79774,
+        "sha256": "fb37e5b494da263b2495f9ea7e27b28c554df26badb6dbeb126e707cca0a4356"
+      },
+      "new": {
+        "bytes": 84587,
+        "sha256": "7bacc69c13c4c9ea9c7481bf61d5bb3ecae8b595945a55fdd90f4eb52823cfa9"
+      }
+    },
+    {
+      "path": "src/io/index.ts",
+      "reason": "Keep the published executable reading beside the companion eligibility test.",
+      "old": {
+        "bytes": 11511,
+        "sha256": "bdd2cf10ae0bd52fab57804fada6f741eab9882b287964d5d5b746eb1c274f27"
+      },
+      "new": {
+        "bytes": 13205,
+        "sha256": "4f49e6c78b1c70414ed69ec6712351fa067554aa5668efc44794eee4893b18ae"
+      }
+    },
+    {
+      "path": "src/io/reference-model.ts",
+      "reason": "Bind the extended strict export projection.",
+      "old": {
+        "bytes": 28657,
+        "sha256": "c6b98d195e882f7f1d337f9834f86cc1a66f179fbe336907492ffbf8b8f12aa7"
+      },
+      "new": {
+        "bytes": 40606,
+        "sha256": "e9aad51b963cc26c7482b3901230058b6708cec239e795ac9b1eb8a48a65f0dc"
+      }
+    },
+    {
+      "path": "src/io/reference-sparx.ts",
+      "reason": "Record the directed call-to-start association of a configured trigger.",
+      "old": {
+        "bytes": 9334,
+        "sha256": "5690441d0f45a401dd876815b7ddb12ea60eb7f2727d930f41161e9849b7cf44"
+      },
+      "new": {
+        "bytes": 9931,
+        "sha256": "8f266e75f3cfd9fa75962243ff01f58d0ef5a9adbcd542ee44ef9b10180f756b"
+      }
+    },
+    {
+      "path": "src/presentation/annotated/renderer.ts",
+      "reason": "Bind the configured renderer and its reviewed spans.",
+      "old": {
+        "bytes": 29505,
+        "sha256": "21a6d2c9638132fdd5bdcc093474567d9d5aa85226a7630b5ef8d6213e76c67d"
+      },
+      "new": {
+        "bytes": 36615,
+        "sha256": "d1664fc0817409145351c2f1e6ae6725f688793cc6d4cbc939fa859242649d11"
+      }
+    },
+    {
+      "path": "src/presentation/annotated/style.ts",
+      "reason": "Bind the shared relation style selection and its reviewed spans.",
+      "old": {
+        "bytes": 7327,
+        "sha256": "8969aa2acf9e2d1b0af574dce6c050943cc7788e6703ec8acdb9c25bdc22329c"
+      },
+      "new": {
+        "bytes": 9049,
+        "sha256": "776d238dcc36a6926ee883e70d73384a916cc1b85f4c7fd3eb6da7e4d2a7e2a6"
+      }
+    },
+    {
+      "path": "src/internal/swimlaneLayout.ts",
+      "reason": "Bind the shared application sizing used by configured layout.",
+      "old": {
+        "bytes": 35792,
+        "sha256": "c65601b0271aa6ecce1565c0d1da13b2706601bca3a56823ed55b2d16e04e79c"
+      },
+      "new": {
+        "bytes": 36402,
+        "sha256": "e8104f94becde780b8b6e54c894b8f5a5a01097948443842970b65ec612843ad"
+      }
+    },
+    {
+      "path": "tests/profile-src-literal-free.test.mjs",
+      "reason": "Bind the literal guard to the reviewed successor spans.",
+      "old": {
+        "bytes": 2601,
+        "sha256": "bd2aa303dc613db91438481e7350035dd2f7d3d3134513bc303fd446305dfd40"
+      },
+      "new": {
+        "bytes": 3288,
+        "sha256": "ca81c29f1d069bc7464190aafea01a0412da5e66731ac63417dd715b775b3070"
+      }
+    }
+  ],
+  "reviewedSpans": [
+    {
+      "path": "src/presentation/annotated/renderer.ts",
+      "token": "RV-16",
+      "spans": [
+        [
+          "raw",
+          325,
+          43,
+          325,
+          55
+        ],
+        [
+          "raw",
+          327,
+          61,
+          327,
+          73
+        ]
+      ]
+    },
+    {
+      "path": "src/presentation/annotated/renderer.ts",
+      "token": "RV-18",
+      "spans": []
+    },
+    {
+      "path": "src/presentation/annotated/style.ts",
+      "token": "RV-17",
+      "spans": []
+    },
+    {
+      "path": "src/presentation/annotated/style.ts",
+      "token": "RV-18",
+      "spans": []
+    }
+  ],
+  "publishedHistoryFiles": [
+    {
+      "path": "tests/helpers/lot0-history-pins.mjs",
+      "old": {
+        "bytes": 5160,
+        "sha256": "91ad1dd3028d9af9bb7eed3c5910195d19045029c5c8909c73ca01175012e4a1"
+      },
+      "new": {
+        "bytes": 5547,
+        "sha256": "1c7e4a1818c19ae8e0464b1a0163a240ab23428ed12bb707d6b71f0512037ece"
+      }
+    },
+    {
+      "path": "tests/lot0-squash-readiness.test.mjs",
+      "old": {
+        "bytes": 6351,
+        "sha256": "910dca0e1a8ba1e5df785d98b8788a0bd2c7239b6ff8560747d3944a23ad42af"
+      },
+      "new": {
+        "bytes": 6513,
+        "sha256": "da5004be352577ffe69de609179912e5ab79a7b1d6a02e0576dc2ffa5bee19e8"
+      }
+    },
+    {
+      "path": "tests/test-history-guard.test.mjs",
+      "old": {
+        "bytes": 33480,
+        "sha256": "d03c4554265e05008598756104c0fca122b831ad7b8937ba28f3378108d39f9c"
+      },
+      "new": {
+        "bytes": 33539,
+        "sha256": "61d1c8ac66002b0f944e71cfee42c9e6fb0505bdb5d2e93ee258728816294a96"
+      }
+    }
+  ]
+}

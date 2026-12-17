@@ -1,6 +1,7 @@
 import { ProfileContractError } from "../../profile/canonical.js";
-import { applicationHost, type BusinessPolicy } from "../../internal/business-policy.js";
-import { attachedAnnotations, layoutPolicy } from "../../internal/legacy-policy.js";
+import { applicationHost, applicationPresentation, displayCase, groupsApplicationBadges, metadataEntry, metadataValue, relationPaints, roleLabel, type BusinessPolicy } from "../../internal/business-policy.js";
+import { measureApplication } from "../../internal/textMetrics.js";
+import { attachedAnnotations, badgeBoxes, layoutPolicy } from "../../internal/legacy-policy.js";
 // `annotated` renderer for bpmn-js. Display only: the BPMN XML is never written by it.
 // Adapted from an internal implementation of a draw.io-reference look.
 //
@@ -23,7 +24,6 @@ import { append as svgAppend, attr as svgAttr, classes as svgClasses, create as 
 import type { BpmnCanvasConfig, AnnotatedTokens } from "../../internal/contracts.js";
 import {
   roleText,
-  appBoxes,
   contrastText,
   documentPath,
   documentTextRect,
@@ -166,7 +166,8 @@ export class AnnotatedRenderer extends BaseRenderer {
    * direction (the reference look has no arrow on it). Other directional ones stay upstream's.
    */
   private connectionKind(el: DiagramElement): ReturnType<typeof annotatedConnectionKind> {
-    const kind = annotatedConnectionKind(el.businessObject);
+    const kind = annotatedConnectionKind(el.businessObject, this.businessPolicy, el.source?.businessObject, el.target?.businessObject);
+    // Keep main's annotated document-link fallback for unclassified directions (such as Both).
     if (kind === undefined && el.businessObject?.$type === "bpmn:Association" && this.endsOnDoc(el)) return "link";
     return kind;
   }
@@ -180,7 +181,7 @@ export class AnnotatedRenderer extends BaseRenderer {
     const kind = this.connectionKind(el);
     const t = this.tokens;
     const path = svgCreate("path");
-    if (kind === "sequence") {
+    if (kind === "sequence" || kind === "trigger") {
       svgAttr(path, {
         d: waypointsPath(el.waypoints),
         fill: "none",
@@ -191,32 +192,76 @@ export class AnnotatedRenderer extends BaseRenderer {
       });
       svgClasses(path).add("annotated-flow");
     } else {
-      // Associations. Data associations carry a direction, so they keep their arrow.
-      const toDoc = this.endsOnDoc(el);
+      // Associations. A plain data association is not a configured class: it keeps its reference paint.
+      const configured = this.businessPolicy?.classification.metadata;
+      const toDoc = configured ? kind === "document" || (kind === "link" && this.endsOnDoc(el)) : this.endsOnDoc(el);
       const colour = getStrokeColor(el as never, toDoc ? t.docLink : t.link);
+      const paints = relationPaints(t);
+      const classified = configured && el.businessObject?.$type === "bpmn:Association"
+        ? kind === "data-link" ? paints.data : kind === "document" ? paints.document : kind === "neutral" ? paints.neutral : undefined
+        : undefined;
+      const separateData = kind === "data-link" && (classified !== undefined || t.dataLinkDash !== undefined);
+      const arrow = classified ? classified.arrow
+        : kind === "data-link" && t.dataLinkArrow ? (separateData ? "open" : "filled")
+        : toDoc && el.businessObject?.associationDirection === "One" ? t.docLinkArrow ?? "none" : "none";
       svgAttr(path, {
         d: waypointsPath(el.waypoints),
         fill: "none",
         stroke: colour,
         "stroke-width": t.strokeWidth,
-        "stroke-dasharray": toDoc ? t.docLinkDash : "5 5",
-        ...(kind === "data-link" && t.dataLinkArrow ? { "marker-end": `url(#${this.arrowMarker(colour)})` } : {}),
+        "stroke-dasharray": classified ? classified.dash
+          : kind === "neutral" ? "1 2" : toDoc ? t.docLinkDash : separateData ? t.dataLinkDash ?? "5 5" : "5 5",
+        ...(arrow !== "none" ? { "marker-end": `url(#${this.arrowMarker(colour, arrow)})` } : {}),
       });
       svgClasses(path).add("annotated-link");
     }
     svgAppend(parentGfx, path);
+    const metadata = this.businessPolicy?.classification.metadata;
+    if (metadata && kind === "neutral") {
+      const entry = metadataEntry(el.businessObject.documentation, metadata.labelPath);
+      const label = entry && metadataValue([entry.text ?? ""], metadata.labelPath);
+      if (label) {
+        const points = el.waypoints ?? [];
+        const index = Math.floor(points.length / 2);
+        const a = points[index - 1], b = points[index];
+        if (a && b) {
+          const text = this.textRenderer.createText(label, {
+            box: { width: 120, height: 30 }, align: "center-middle",
+            style: { fill: getLabelColor(el as never, t.labelText), fontSize: t.fontSize, fontFamily: t.fontFamily },
+          });
+          svgAttr(text, { transform: `translate(${(a.x + b.x) / 2 - 60} ${(a.y + b.y) / 2 - 30})` });
+          svgAppend(parentGfx, text);
+        }
+      }
+    }
     return path as unknown as SVGElement;
   }
 
   /** Upstream label, with the colour of the `labelText` token unless the user tinted that label. */
   private drawLabel(parentGfx: Any, shape: Any): SVGElement {
-    const drawn = this.upstream.drawShape(parentGfx, shape) as SVGElement;
     let userTinted = false;
     try {
       userTinted = !!getDi(shape.labelTarget ?? shape).get("label")?.get("color:color");
     } catch {
       /* no DI: keep the token */
     }
+    const t = this.tokens;
+    const source = shape.labelTarget?.source?.businessObject;
+    const branch = shape.businessObject?.$type === "bpmn:SequenceFlow" && source?.$instanceOf?.("bpmn:Gateway");
+    const gateway = shape.businessObject?.$instanceOf?.("bpmn:Gateway");
+    const weight = branch ? t.branchLabelWeight : gateway ? t.gatewayLabelWeight : undefined;
+    if (weight !== undefined || (branch && (t.branchLabelCase !== undefined || t.branchLabelText !== undefined))) {
+      const fill = userTinted ? getLabelColor(shape) : (branch ? t.branchLabelText : undefined) ?? t.labelText;
+      const text = this.textRenderer.createText(displayCase(shape.businessObject.name ?? "", branch ? t.branchLabelCase : undefined), {
+        box: { width: shape.width, height: shape.height },
+        style: { ...this.textRenderer.getExternalStyle(), fill, ...(weight === undefined ? {} : { fontWeight: weight }) },
+      });
+      svgAttr(text, { fill });
+      svgClasses(text).add("djs-label");
+      svgAppend(parentGfx, text);
+      return text;
+    }
+    const drawn = this.upstream.drawShape(parentGfx, shape) as SVGElement;
     if (!userTinted) {
       for (const text of svgSelectAll(parentGfx, "text") as SVGElement[]) {
         svgAttr(text, { fill: this.tokens.labelText });
@@ -269,6 +314,7 @@ export class AnnotatedRenderer extends BaseRenderer {
         svgAttr(rect, { x: 0, y: 0, width: w, height: h, rx: 10, fill, stroke, "stroke-width": sw });
         svgAppend(gfx, rect);
         // Process icon (arrow, top-right).
+        const marker = this.businessPolicy?.presentation?.callMarker;
         const icon = svgCreate("path");
         svgAttr(icon, {
           d: `M${w - 24} ${9}h9v-3l6 5l-6 5v-3h-9Z`,
@@ -276,9 +322,9 @@ export class AnnotatedRenderer extends BaseRenderer {
           stroke,
           "stroke-width": sw,
           "pointer-events": "all",
-          "data-marker": "process-icon",
+          "data-marker": marker?.value ?? "process-icon",
         });
-        svgClasses(icon).add("annotated-process-icon");
+        svgClasses(icon).add(marker?.className ?? "annotated-process-icon");
         svgClasses(icon).add("annotated-marker");
         svgAppend(gfx, icon);
         this.label(gfx, element, fill, stroke, w, h);
@@ -436,6 +482,46 @@ export class AnnotatedRenderer extends BaseRenderer {
   private drawApps(gfx: Any, element: DiagramElement): void {
     const apps = applicationsOf(element, this.businessPolicy);
     if (apps.length === 0) return;
+    const t = this.tokens;
+    const policy = this.businessPolicy!;
+    const hasTypography = t.appLabelCase !== undefined || t.appLabelWeight !== undefined;
+    // Grouping several stored applications requires both classification metadata and an explicit
+    // new presentation feature: metadata alone or typography tokens alone keep independent badges.
+    const grouped = groupsApplicationBadges(policy, t) && new Set(apps).size > 1;
+    if (grouped) {
+      const hostOwner = element.businessObject?.$parent;
+      const ordered = [...new Set(apps)].sort((a, b) => {
+        const left = a.businessObject, right = b.businessObject;
+        if (left.$parent === right.$parent) {
+          const artifacts = left.$parent?.artifacts ?? [];
+          return artifacts.indexOf(left) - artifacts.indexOf(right);
+        }
+        return Number(right.$parent === hostOwner) - Number(left.$parent === hostOwner);
+      });
+      const { casing, bold } = applicationPresentation(t);
+      const name = ordered.map(app => roleLabel(app.businessObject.text, policy, true, casing)).join("\n");
+      const badge = layoutPolicy(policy).appBadge;
+      const fit = measureApplication(name, element.width, policy, bold, true);
+      const app = ordered[0]!;
+      this.appBox(gfx, { name, x: (element.width - fit.width) / 2, y: element.height - badge.overlap, ...fit },
+        getFillColor(app as never, t.appFill), getStrokeColor(app as never, t.appLine));
+      return;
+    }
+    if (hasTypography) {
+      const { casing, bold } = applicationPresentation(t);
+      const badge = layoutPolicy(policy).appBadge;
+      const fitted = apps.map(app => {
+        const name = roleLabel(app.businessObject?.text, policy, true, casing);
+        return { app, name, ...measureApplication(name, element.width, policy, bold, true) };
+      });
+      let x = (element.width - fitted.reduce((n, item) => n + item.width, 0) - badge.gap * Math.max(0, fitted.length - 1)) / 2;
+      for (const item of fitted) {
+        this.appBox(gfx, { name: item.name, x, y: element.height - badge.overlap, width: item.width, height: item.height, lines: item.lines },
+          getFillColor(item.app as never, t.appFill), getStrokeColor(item.app as never, t.appLine));
+        x += item.width + badge.gap;
+      }
+      return;
+    }
     const names = apps.map((a) => roleText(a.businessObject?.text, this.businessPolicy));
     // The layout stores the annotation where the box goes (text-fitted, space
     // reserved): use that DI when it sits in the activity's bottom band, else
@@ -445,14 +531,14 @@ export class AnnotatedRenderer extends BaseRenderer {
     const boxes =
       one && rel && rel.y >= element.height - 20 && rel.y <= element.height + 5 && rel.x >= -5 && rel.x + one.width <= element.width + 5
         ? [{ name: names[0] as string, x: rel.x, y: rel.y, width: one.width, height: one.height }]
-        : appBoxes(names, element.width, element.height, this.businessPolicy);
+        : badgeBoxes(names, element.width, element.height, this.businessPolicy);
     boxes.forEach((box, i) => {
       const app = apps[i] as DiagramElement;
       this.appBox(gfx, box, getFillColor(app as never, this.tokens.appFill), getStrokeColor(app as never, this.tokens.appLine));
     });
   }
 
-  private appBox(gfx: Any, box: { name: string; x: number; y: number; width: number; height: number }, fill: string, stroke: string): void {
+  private appBox(gfx: Any, box: { name: string; x: number; y: number; width: number; height: number; lines?: readonly string[] }, fill: string, stroke: string): void {
     const t = this.tokens;
     const g = svgCreate("g");
     svgClasses(g).add("annotated-app");
@@ -470,6 +556,23 @@ export class AnnotatedRenderer extends BaseRenderer {
       "stroke-width": t.strokeWidth,
     });
     svgAppend(g, icon);
+    if (box.lines) {
+      const badge = layoutPolicy(this.businessPolicy).appBadge;
+      const step = badge.font * this.businessPolicy!.metrics.lineHeight;
+      const text = svgCreate("text");
+      svgAttr(text, { fill: contrastText(fill, t.text, t.fill), "font-size": badge.font,
+        "font-family": t.fontFamily, "font-weight": t.appLabelWeight ?? 700, "text-anchor": "end" });
+      box.lines.forEach((line, i) => {
+        const span = svgCreate("tspan");
+        svgAttr(span, { x: box.width - badge.chrome + 5, y: (box.height - step * box.lines!.length) / 2 + badge.font + i * step });
+        span.textContent = line;
+        svgAppend(text, span);
+      });
+      svgClasses(text).add("djs-label");
+      svgAppend(g, text);
+      svgAppend(gfx, g);
+      return;
+    }
     const text = this.textRenderer.createText(box.name, {
       box: { width: Math.max(10, box.width - 27), height: box.height },
       align: "right-middle",
@@ -495,14 +598,17 @@ export class AnnotatedRenderer extends BaseRenderer {
   }
 
   /** Flat end arrow, one per canvas and colour. The id is prefixed by the instance id. */
-  private arrowMarker(colour: string): string {
-    const id = colour === this.tokens.flow ? this.arrowId : `${this.arrowId}-${colour.replace(/[^0-9a-zA-Z]/g, "")}`;
+  private arrowMarker(colour: string, shape: "filled" | "open" | "triangle-open" = "filled"): string {
+    const base = colour === this.tokens.flow ? this.arrowId : `${this.arrowId}-${colour.replace(/[^0-9a-zA-Z]/g, "")}`;
+    const id = shape === "filled" ? base : `${base}-${shape}`;
     const defs = this.defsFor(id);
     if (!defs) return id;
     const marker = svgCreate("marker");
     svgAttr(marker, { id, viewBox: "0 0 10 10", refX: "9.5", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto" });
     const head = svgCreate("path");
-    svgAttr(head, { d: "M0 0L10 5L0 10L2.5 5Z", fill: colour, stroke: "none" });
+    if (shape === "filled") svgAttr(head, { d: "M0 0L10 5L0 10L2.5 5Z", fill: colour, stroke: "none" });
+    else svgAttr(head, { d: shape === "open" ? "M1 1L9 5L1 9" : "M1 1L9 5L1 9Z",
+      fill: "none", stroke: colour, "stroke-width": 1.2, "stroke-linejoin": "round" });
     svgAppend(marker, head);
     svgAppend(defs, marker);
     return id;
@@ -542,7 +648,11 @@ export class AnnotatedRenderer extends BaseRenderer {
 
   private verticalHeader(gfx: Any, element: DiagramElement, h: number, width: number, fontSize: number): void {
     const t = this.tokens;
-    const name = (element.businessObject?.name as string) || "";
+    const bo = element.businessObject;
+    const metadata = this.businessPolicy?.classification.metadata;
+    const band = metadata && metadataEntry(bo?.documentation, metadata.kindPath);
+    const isRole = bo?.$type === "bpmn:Lane" && (!band || metadataValue([band.text ?? ""], metadata!.kindPath) === metadata!.role);
+    const name = displayCase(bo?.name || "", isRole ? t.roleLabelCase : undefined);
     const label = this.textRenderer.createText(name, {
       box: { width: h, height: width },
       align: "center-middle",

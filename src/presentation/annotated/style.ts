@@ -1,5 +1,5 @@
-import type { BusinessPolicy } from "../../internal/business-policy.js";
-import { badgeSize, badgeBoxes, documentRect } from "../../internal/legacy-policy.js";
+import { classifyAssociation, isExternalLaneEligible, metadataValue, type BusinessPolicy } from "../../internal/business-policy.js";
+import { documentRect } from "../../internal/legacy-policy.js";
 // Pure helpers of the `annotated` profile: which elements it draws, colours and
 // the geometry shared with the swimlane layout. Adapted from an internal
 // implementation (render style + draw.io-reference geometry). No DOM, no bpmn-js.
@@ -23,11 +23,20 @@ export type AnnotatedShapeKind =
   | "lane"
   | "pool";
 
-export type AnnotatedConnectionKind = "sequence" | "link" | "data-link";
+export type AnnotatedConnectionKind = "sequence" | "link" | "data-link" | "trigger" | "document" | "neutral";
+
+/** Minimal lane shape read for external-lane eligibility. */
+export interface AnnotatedLaneLike {
+  readonly documentation?: readonly { readonly text?: string }[] | undefined;
+  readonly flowNodeRef?: readonly AnnotatedBoLike[] | undefined;
+}
 
 /** The subset of a bpmn-moddle business object the kind decision reads. */
 export interface AnnotatedBoLike {
   readonly $type: string;
+  readonly id?: string | undefined;
+  readonly $parent?: AnnotatedBoLike | undefined;
+  readonly laneSets?: readonly { readonly lanes?: readonly AnnotatedLaneLike[] | undefined }[] | undefined;
   readonly text?: unknown;
   readonly eventDefinitions?: readonly unknown[] | undefined;
   readonly triggeredByEvent?: boolean | undefined;
@@ -92,8 +101,21 @@ export function annotatedKind(bo: AnnotatedBoLike, di: AnnotatedDiFacts = {}, po
   }
 }
 
+function isExternalCallEndpoint(end: AnnotatedBoLike, policy: BusinessPolicy): boolean {
+  const metadata = policy.classification.metadata;
+  if (!metadata || end.$type !== "bpmn:CallActivity") return false;
+  let process = end.$parent;
+  while (process && process.$type !== "bpmn:Process") process = process.$parent;
+  const lanes = (process?.laneSets ?? []).flatMap(set => set.lanes ?? []);
+  const externalLane = lanes.findIndex(lane =>
+    metadataValue((lane.documentation ?? []).map(doc => doc.text ?? ""), metadata.kindPath) === metadata.external);
+  const memberLane = lanes.findIndex(lane =>
+    (lane.flowNodeRef ?? []).some(ref => ref === end || (end.id !== undefined && ref?.id === end.id)));
+  return isExternalLaneEligible(externalLane, memberLane >= 0 ? memberLane : undefined);
+}
+
 /** The annotated connection style of a business object, or `undefined` to leave it upstream. */
-export function annotatedConnectionKind(bo: AnnotatedBoLike): AnnotatedConnectionKind | undefined {
+export function annotatedConnectionKind(bo: AnnotatedBoLike, policy?: BusinessPolicy, source?: AnnotatedBoLike, target?: AnnotatedBoLike): AnnotatedConnectionKind | undefined {
   switch (bo.$type) {
     case "bpmn:SequenceFlow":
       // Conditional and default flows carry markers the annotated does not draw.
@@ -101,6 +123,28 @@ export function annotatedConnectionKind(bo: AnnotatedBoLike): AnnotatedConnectio
       if (bo.sourceRef && bo.sourceRef.default === bo) return undefined;
       return "sequence";
     case "bpmn:Association":
+      if (policy?.classification.metadata && source && target &&
+          annotatedKind(source, {}, policy) !== "application" &&
+          annotatedKind(target, {}, policy) !== "application") {
+        const endpointKind = (end: AnnotatedBoLike): string => {
+          switch (end.$type) {
+            case "bpmn:CallActivity": return "call";
+            case "bpmn:StartEvent": return "start";
+            case "bpmn:EndEvent": return "end";
+            case "bpmn:DataInput": return "port-in";
+            case "bpmn:DataOutput": return "port-out";
+            default: return annotatedKind(end, {}, policy) === "document" ? "document" : "";
+          }
+        };
+        const kind = classifyAssociation(bo.associationDirection, endpointKind(source), endpointKind(target), {
+          source: isExternalCallEndpoint(source, policy),
+          target: isExternalCallEndpoint(target, policy),
+        });
+        if (kind === "data") return "data-link";
+        if (kind) return kind;
+      }
+      // The classifier only reads directions the profile configures: an unreadable one keeps the
+      // historical fallback instead of losing the annotated rendering of the association.
       return bo.associationDirection && bo.associationDirection !== "None" ? undefined : "link";
     case "bpmn:DataInputAssociation":
     case "bpmn:DataOutputAssociation":
@@ -133,29 +177,6 @@ export function contrastText(fill: string, dark: string, light: string): string 
   });
   const luminance = 0.2126 * (lum[0] as number) + 0.7152 * (lum[1] as number) + 0.0722 * (lum[2] as number);
   return luminance < 0.35 ? light : dark;
-}
-
-/**
- * Application component box (reference: 80x30 child of a 120x80 task at (20,70)):
- * centred under its task, top at task bottom - 10. Long names widen the box up
- * to the task width, then wrap and grow in height. Same rule as the layout.
- */
-
-export function appBoxSize(name: string, hostWidth: number, policy?: BusinessPolicy): { width: number; height: number } {
-  return badgeSize(name, hostWidth, policy);
-}
-
-export interface AppBox {
-  readonly name: string;
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-/** Boxes (relative to the task) for the task's applications, side by side. */
-export function appBoxes(names: readonly string[], hostWidth: number, hostHeight: number, policy?: BusinessPolicy): AppBox[] {
-  return badgeBoxes(names, hostWidth, hostHeight, policy) as AppBox[];
 }
 
 /** Lane header column and pool strip widths. */

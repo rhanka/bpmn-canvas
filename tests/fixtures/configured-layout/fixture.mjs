@@ -1,6 +1,7 @@
 import { fixturePolicy } from "../../helpers/injected-policy.mjs";
 
 export const policy = structuredClone(fixturePolicy);
+policy.presentation.callMarker = { value: "process-icon", className: "annotated-process-icon" };
 policy.classification.annotationRoles[0].prefix = "[LX-D]";
 policy.classification.annotationRoles[1].prefix = "[LX-A]";
 policy.classification.annotationRoles[1].labelCase = "upper";

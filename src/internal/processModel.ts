@@ -1,6 +1,7 @@
 import { validateLayoutPolicyFields } from "./policy-admission.js";
 import { metadataText, normalizeProcessDocument } from "./process-normalization.js";
-import { annotationRole, roleLabel, applicationHost, type BusinessPolicy } from "./business-policy.js";
+import { applicationPresentation, annotationRole, roleLabel, applicationHost, classifyAssociation, isExternalLaneEligible, type ApplicationTokens, type BusinessPolicy } from "./business-policy.js";
+import { resolveApplicationTokens, type ApplicationPresentationOptions } from "./legacy-policy.js";
 // BPMN XML -> layout input. Adapted from an internal TypeScript implementation that
 // mirrors an internal Python model (parse a process, normalize connection kinds and
 // artifact types, repair attachments on non-activity nodes). Keys are element ids
@@ -45,11 +46,11 @@ function processOwner(el: Element | undefined): Element | null {
 export type ParsedProcess = { id: string; proc: LayoutProcessInput };
 
 /** Every process of a BPMN XML, parsed like the agent's bpmn_xml_to_process_list. */
-export function parseProcesses(xml: string, policy?: BusinessPolicy): ParsedProcess[] {
-  return parseProcessesForCollaboration(xml, policy);
+export function parseProcesses(xml: string, policy?: BusinessPolicy, options?: ApplicationPresentationOptions): ParsedProcess[] {
+  return parseProcessesForCollaboration(xml, policy, undefined, undefined, undefined, resolveApplicationTokens(policy, options));
 }
 
-export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string, movedArtifacts?: Element[], diagramId?: string): ParsedProcess[] {
+export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string, movedArtifacts?: Element[], diagramId?: string, tokens = resolveApplicationTokens(policy)): ParsedProcess[] {
   validateLayoutPolicyFields(policy);
   if (typeof DOMParser === "undefined") throw new Error("parseProcesses needs a DOM (DOMParser)");
   const doc = new DOMParser().parseFromString(xml, "application/xml");
@@ -63,13 +64,13 @@ export function parseProcessesForCollaboration(xml: string, policy?: BusinessPol
   const processes = roots.filter((c) => local(c) === "process");
   const metadata = policy?.classification.metadata;
   if (!metadata) {
-    const diagramOrder = policy?.presentation.layout?.reservedBands?.dataOrder === "diagram";
+    const diagramOrder = policy?.presentation?.layout?.reservedBands?.dataOrder === "diagram";
     const ownersOf = (p: Element): Element[] | undefined => !diagramOrder ? undefined : [
       ...(collaborationId === undefined ? [p] : []),
       ...collaborations.filter(c => (collaborationId === undefined || idOf(c) === collaborationId) &&
         kids(c, "participant").some(pool => pool.getAttribute("processRef") === idOf(p))),
     ];
-    return processes.map(p => ({ id: idOf(p), proc: parseProcess(p, collab, policy, undefined, undefined, diagramId, ownersOf(p)) }));
+    return processes.map(p => ({ id: idOf(p), proc: parseProcess(p, collab, policy, undefined, undefined, diagramId, ownersOf(p), tokens) }));
   }
 
   const byId = new Map(processes.map(p => [idOf(p), p]));
@@ -109,7 +110,7 @@ export function parseProcessesForCollaboration(xml: string, policy?: BusinessPol
     const artifacts = participant?.parentElement ? [...participant.parentElement.children].filter(
       el => local(el) === "textAnnotation" || local(el) === "association",
     ) : [];
-    return { id: idOf(p), proc: parseProcess(p, artifacts, policy, participant, companions.get(p), diagramId) };
+    return { id: idOf(p), proc: parseProcess(p, artifacts, policy, participant, companions.get(p), diagramId, undefined, tokens) };
   });
 }
 
@@ -131,7 +132,7 @@ function processArtifacts(procEl: Element, collab: Element[]): Element[] {
   return collab.filter((a) => keep.has(a.getAttribute("id")));
 }
 
-function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolicy, participant?: Element, companion?: LayoutCompanion, diagramId?: string, planeOwners?: Element[]): LayoutProcessInput {
+function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolicy, participant?: Element, companion?: LayoutCompanion, diagramId?: string, planeOwners?: Element[], tokens?: ApplicationTokens): LayoutProcessInput {
   const metadata = policy?.classification.metadata;
   const all = [procEl, ...procEl.getElementsByTagName("*")];
   for (const art of processArtifacts(procEl, collab)) all.push(art, ...art.getElementsByTagName("*"));
@@ -142,6 +143,7 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
   }
   const nodes = new Map<string, N>();
   const apps = new Map<string, string>();
+  const { casing } = applicationPresentation(tokens);
   const docIds = new Set<string>();
   const name = (el: Element): string => el.getAttribute("name") ?? "";
   for (const [id, el] of byId) {
@@ -149,7 +151,7 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
     if (t === "textAnnotation") {
       const text = metadata ? kids(el, "text")[0]?.textContent ?? "" : el.textContent ?? "";
       const role = annotationRole(text, policy)?.role;
-      if (role === "application") apps.set(id, roleLabel(text, policy, true));
+      if (role === "application") apps.set(id, roleLabel(text, policy, true, casing));
       else if (role === "document") {
         nodes.set(id, { type: "document", label: id, text: roleLabel(text, policy, true) || id });
         docIds.add(id);
@@ -192,7 +194,7 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
   if (!lanes.length) lanes.push({ name: "Lane 1", nodes: [] });
   const external = lanes.findIndex(lane => lane.kind === "external");
   const fallbackLane = Math.max(0, lanes.findIndex(lane => lane.kind !== "external"));
-  const externalCall = (id: string): boolean => external !== -1 && laneMembers.get(id) === external && nodes.get(id)?.type === "call";
+  const externalCall = (id: string): boolean => isExternalLaneEligible(external, laneMembers.get(id));
   const conns: LayoutConnection[] = [];
   const triggerCalls = new Set<string>();
   const diagnostics: NonNullable<LayoutProcessInput["diagnostics"]> = [];
@@ -226,12 +228,11 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
       else if (nodes.has(s) && nodes.has(g)) {
         const direction = el.getAttribute("associationDirection") ?? "None";
         const label = metadata && metadataText(el, metadata.labelPath);
-        const kind = metadata && direction === "None" ? "neutral"
-          : docIds.has(s) || docIds.has(g) ? "document"
-          : metadata && direction === "One" && ((nodes.get(s)?.type === "call" && nodes.get(g)?.type === "start") ||
-              (nodes.get(s)?.type === "end" && nodes.get(g)?.type === "call")) ? "trigger"
-          : metadata && direction === "One" && ((externalCall(s) && nodes.get(g)?.type === "port-in") ||
-              (nodes.get(s)?.type === "port-out" && externalCall(g))) ? "data" : undefined;
+        const kind = metadata
+          ? classifyAssociation(direction, tOf(nodes.get(s)!), tOf(nodes.get(g)!), {
+              source: externalCall(s), target: externalCall(g),
+            }) ?? (docIds.has(s) || docIds.has(g) ? "document" : undefined)
+          : docIds.has(s) || docIds.has(g) ? "document" : undefined;
         if (kind) conns.push({ id, source: s, target: g, kind, ...(label === undefined ? {} : { label }) });
         if (kind === "trigger") triggerCalls.add(nodes.get(s)?.type === "call" ? s : g);
       }
@@ -271,7 +272,7 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
       taskLane.set(art, laneMembers.get(other) ?? 0);
     }
   }
-  if (policy?.presentation.layout?.reservedBands?.dataOrder === "diagram") {
+  if (policy?.presentation?.layout?.reservedBands?.dataOrder === "diagram") {
     const ownerIds = new Set((planeOwners ?? [participant?.parentElement ?? procEl]).map(idOf).filter(Boolean));
     // The open diagram alone orders the band: another plane can show the same edges in another
     // order and must not leak into the plane that is laid out.

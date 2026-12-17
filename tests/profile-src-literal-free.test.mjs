@@ -18,6 +18,15 @@ const repo = join(here, "..");
 const x24 = join(here, "fixtures/x24-externalization/expectations");
 const lexicon = JSON.parse(readFileSync(join(x24, "lexicon.json"), "utf8"));
 const ledger = JSON.parse(readFileSync(join(x24, "ledger.json"), "utf8"));
+const presentation = JSON.parse(readFileSync(join(repo, "docs/design/receipts/r36-presentation-export.json"), "utf8"));
+for (const { path, token, spans } of presentation.reviewedSpans) {
+  if (!spans.length) continue;
+  const reviewed = lexicon.reviewed.tokens.find(entry => entry.id === token);
+  const successor = presentation.supersedesFiles.find(entry => entry.path === path);
+  const predecessor = reviewed.files.find(file => file.pathSha256 === sha256(path) && file.sha256 === successor.old.sha256);
+  assert.equal(spans.length, predecessor.spans.length, "restored spans match the reviewed count");
+  reviewed.files.push({ ...predecessor, sha256: successor.new.sha256, spans });
+}
 
 const pairKey = (file, o, line) => [file, o.form, o.entry, o.literal, o.column, o.endColumn, o.endLine - o.line, line].join("\0");
 const pools = new Map();

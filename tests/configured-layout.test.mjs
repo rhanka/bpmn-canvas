@@ -728,3 +728,11 @@ test("M1 normalization resolves ambiguous geometry and the semantic direction in
   assert.equal(normalizeProcessDocument(doc, configured, "LX-Z", undefined, "LX-Diagram"), false,
     "the other depiction stays stable afterwards");
 });
+
+test("configured process parsing uses the annotation role when presentation is omitted", () => {
+  const minimal = structuredClone(policy);
+  delete minimal.presentation;
+  const [{ proc }] = parseProcesses(xml(), readBusinessPolicy(JSON.stringify(minimal)));
+  const host = proc.lanes.flatMap(lane => lane.nodes).find(node => node.label === "LX-T");
+  assert.equal(host.application, "ONE\n\nTWO\nTHREE");
+});

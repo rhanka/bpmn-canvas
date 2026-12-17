@@ -1,4 +1,4 @@
-import { applicationHost, type BusinessPolicy } from "../business-policy.js";
+import { applicationHost, type ApplicationTokens, type BusinessPolicy } from "../business-policy.js";
 import { diagramCollaboration, normalizeProcessDocument } from "../process-normalization.js";
 import { layoutPolicy } from "../legacy-policy.js";
 // On-demand auto-layout. Adapted from an internal implementation (a command that
@@ -130,8 +130,8 @@ export function layoutChanges(registry: El, participant: El, lay: ProcessLayout,
 }
 
 /** Layout input of every participant's process, read from the diagram XML. */
-export function processesByParticipant(xml: string, registry: El, policy?: BusinessPolicy, collaborationId?: string, movedArtifacts?: Element[], diagramId?: string): Array<{ participant: El; proc: LayoutProcessInput }> {
-  const parsed = new Map(parseProcessesForCollaboration(xml, policy, collaborationId, movedArtifacts, diagramId).map((p) => [p.id, p.proc]));
+export function processesByParticipant(xml: string, registry: El, policy?: BusinessPolicy, collaborationId?: string, movedArtifacts?: Element[], diagramId?: string, tokens?: ApplicationTokens): Array<{ participant: El; proc: LayoutProcessInput }> {
+  const parsed = new Map(parseProcessesForCollaboration(xml, policy, collaborationId, movedArtifacts, diagramId, tokens).map((p) => [p.id, p.proc]));
   return registry
     .getAll()
     .filter((e: El) => e.type === "bpmn:Participant" && e.businessObject?.processRef)
@@ -779,11 +779,13 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
   private registry: El;
   private bpmnjs: El;
   private generation = 0;
+  private readonly applicationTokens: ApplicationTokens | undefined;
   private readonly businessPolicy: BusinessPolicy | undefined;
   private destroyed = false;
 
-  constructor(commandStack: El, elementRegistry: El, bpmnjs: El, eventBus: El, config?: { businessPolicy?: BusinessPolicy }) {
+  constructor(commandStack: El, elementRegistry: El, bpmnjs: El, eventBus: El, config?: { businessPolicy?: BusinessPolicy; lookTokens?: ApplicationTokens }) {
     this.businessPolicy = config?.businessPolicy;
+    this.applicationTokens = config?.lookTokens;
     commandStack.registerHandler(COMMAND, AutoLayoutHandler);
     commandStack.registerHandler(ADD_OWNER, AddOwnerHandler);
     this.commandStack = commandStack;
@@ -818,7 +820,7 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
     if (!alive()) throw abortError();
 
     const configured = !!this.businessPolicy?.classification.metadata;
-    const diagramOrder = this.businessPolicy?.presentation.layout?.reservedBands?.dataOrder === "diagram";
+    const diagramOrder = this.businessPolicy?.presentation?.layout?.reservedBands?.dataOrder === "diagram";
     const canvas = this.bpmnjs.get("canvas");
     const activeRoot = configured || diagramOrder ? canvas.getRootElement() : undefined;
     const registry = activeRoot ? {
@@ -832,10 +834,10 @@ export class BpmnCanvasLayout implements BpmnCanvasLayoutService {
     const neededOwners = new Map<string, string>();
     const movedArtifacts: Element[] = [];
     const laidOutProcesses = new Map<string, El>();
-    for (const { participant, proc } of processesByParticipant(xml, registry, this.businessPolicy, collaborationId, movedArtifacts, diagramId)) {
+    for (const { participant, proc } of processesByParticipant(xml, registry, this.businessPolicy, collaborationId, movedArtifacts, diagramId, this.applicationTokens)) {
       // The flat layout cannot resize a parent lane while preserving its nested lanes.
       if (configured && hasNestedLanes(participant.businessObject.processRef)) continue;
-      const lay = await layoutProcess(proc, {}, this.businessPolicy);
+      const lay = await layoutProcess(proc, {}, this.businessPolicy, this.applicationTokens);
       if (!alive()) throw abortError();
       layouts.push({ participant, lay });
       laidOutProcesses.set(participant.businessObject.processRef.id, participant);

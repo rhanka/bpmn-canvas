@@ -310,7 +310,7 @@ export function normalizeProcessDocument(doc: Document, policy?: BusinessPolicy,
      */
     const dockedRoute = (src: Rect, tgt: Rect): Point[] => {
       const sides = dockingSides(src, tgt) ?? verticalDocking;
-      const inset = policy?.presentation.layout?.reservedBands?.attachmentInset ?? 8;
+      const inset = policy?.presentation?.layout?.reservedBands?.attachmentInset ?? 8;
       return [
         sideAlong(src, sides.src, Math.trunc(sideLength(src, sides.src) / 2)),
         sideAlong(tgt, sides.tgt, Math.min(sideLength(tgt, sides.tgt), inset)),

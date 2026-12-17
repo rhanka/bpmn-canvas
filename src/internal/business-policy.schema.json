@@ -130,6 +130,15 @@
       "properties": {
         "looks": { "type": "array", "minItems": 0, "items": { "$ref": "#/$defs/look" } },
         "legacyOptions": { "$ref": "#/$defs/legacyOptions" },
+        "callMarker": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["value", "className"],
+          "properties": {
+            "value": { "type": "string", "minLength": 1 },
+            "className": { "type": "string", "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]*$" }
+          }
+        },
         "layout": { "$ref": "#/$defs/layout" },
         "exportStyles": { "$ref": "#/$defs/exportStyles" },
         "palette": { "$ref": "#/$defs/palette" }
@@ -180,6 +189,15 @@
         "docLink": { "$ref": "#/$defs/color" },
         "docLinkDash": { "type": "string", "minLength": 1 },
         "dataLinkArrow": { "type": "boolean" },
+        "docLinkArrow": { "enum": ["none", "open", "triangle-open"] },
+        "dataLinkDash": { "type": "string", "minLength": 1, "pattern": "^\\d+(?:\\.\\d+)?(?: +\\d+(?:\\.\\d+)?)*$" },
+        "roleLabelCase": { "enum": ["none", "upper"] },
+        "appLabelCase": { "enum": ["none", "upper"] },
+        "appLabelWeight": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "gatewayLabelWeight": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "branchLabelText": { "$ref": "#/$defs/color" },
+        "branchLabelCase": { "enum": ["none", "upper"] },
+        "branchLabelWeight": { "type": "integer", "minimum": 1, "maximum": 1000 },
         "taskLine": { "$ref": "#/$defs/color" },
         "taskFill": { "$ref": "#/$defs/color" },
         "taskFillEnd": { "$ref": "#/$defs/color" },

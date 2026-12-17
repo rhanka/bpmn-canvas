@@ -8,7 +8,7 @@ import { IoError } from "./errors.js";
 import type { FidelityNotice, IoOptions } from "./errors.js";
 import { BpmnModdle } from "bpmn-moddle";
 import type { BpmnDefinitions, ModdleElement } from "../types.js";
-import { containedElements, readReferencePages, validateSemantics } from "./reference-model.js";
+import { containedElements, markLexicalExecutable, readReferencePages, validateSemantics } from "./reference-model.js";
 import { referenceDrawio } from "./reference-drawio.js";
 import { referenceSparx } from "./reference-sparx.js";
 import { graphBpmn } from "./build.js";
@@ -34,7 +34,37 @@ export interface ModdleModel {
   fromXML(xml: string, options?: { lax?: boolean }): Promise<ParsedDefinitions>;
   toXML(element: ModdleElement, options?: { format?: boolean; preamble?: boolean }): Promise<{ xml: string }>;
 }
-export function createModdle(options?: IoOptions): ModdleModel { return new BpmnModdle(packagesOf(options)); }
+export function createModdle(options?: IoOptions): ModdleModel {
+  const packages = packagesOf(options);
+  const model = new BpmnModdle(packages);
+  // Companion admission reads the executable wire spelling, so every reader keeps it: the parsing
+  // options select no policy here, they only decide the descriptor packages.
+  model.fromXML = (xml: string, readerOptions?: { lax?: boolean }) =>
+    readExecutableXml(new BpmnModdle(packages), xml, readerOptions);
+  return model;
+}
+
+async function readExecutableXml(reader: InstanceType<typeof BpmnModdle>, xml: string, options?: { lax?: boolean }): Promise<ParsedDefinitions> {
+  // Keep the wire spelling until XML booleans have been normalized.
+  const property = reader.getType("bpmn:Process").$descriptor.propertiesByName.isExecutable;
+  const type = property.type;
+  property.type = "String";
+  try {
+    const parsed: ParsedDefinitions = await reader.fromXML(xml, options);
+    for (const process of parsed.rootElement.rootElements ?? []) {
+      if (process.$type !== "bpmn:Process" || typeof process.isExecutable !== "string") continue;
+      const wire = process.isExecutable;
+      // The published reader recognizes the exact `true` spelling: the model keeps that reading, so native
+      // bytes do not move, and only companion admission is told about the wider lexical spellings.
+      process.isExecutable = wire === "true";
+      const trimmed = wire.trim();
+      if (trimmed === "1" || trimmed === "true") markLexicalExecutable(process);
+    }
+    return parsed;
+  } finally {
+    property.type = type;
+  }
+}
 const packagesOf = (options?: IoOptions): Record<string, unknown> => options?.descriptor ? { [options.descriptor.prefix]: structuredClone(options.descriptor) } : {};
 export interface ParsedDefinitions {
   readonly rootElement: BpmnDefinitions;
@@ -51,7 +81,10 @@ export async function parseDefinitions(xml: string, options?: IoOptions): Promis
   const orderField = options?.businessPolicy?.exportFacts?.properties.order;
   if (lexicalDescriptor && orderField) for (const type of lexicalDescriptor.types) for (const property of type.properties ?? []) if (property.name.split(":").at(-1) === orderField.split(":").at(-1)) property.type = "String";
   let wire;
-  try { wire = await new BpmnModdle(lexicalDescriptor ? { [lexicalDescriptor.prefix]: lexicalDescriptor } : {}).fromXML(xml); }
+  try {
+    const reader = new BpmnModdle(lexicalDescriptor ? { [lexicalDescriptor.prefix]: lexicalDescriptor } : {});
+    wire = await reader.fromXML(xml);
+  }
   catch (error) { throw new IoError("invalid-xml", String(error)); }
   for (const e of containedElements(wire.rootElement)) for (const v of e.extensionElements?.values ?? []) {
     if (v.$type !== options?.businessPolicy?.exportFacts?.extensionType || !orderField || v[orderField] === undefined) continue;
@@ -68,7 +101,11 @@ export async function parseDefinitions(xml: string, options?: IoOptions): Promis
     if ((key === "xmlns" || key.startsWith("xmlns:")) && typeof uri === "string" && !knownUris.has(uri) && !nsMap[uri]) nsMap[uri] = `extension${Object.keys(nsMap).length}`;
   }
   let parsed;
-  try { parsed = await new BpmnModdle(packagesOf(options), { nsMap }).fromXML(xml); }
+  try {
+    const reader = new BpmnModdle(packagesOf(options), { nsMap });
+    // Every library parse keeps the executable wire spelling: policy selection never decides it.
+    parsed = await readExecutableXml(reader, xml);
+  }
   catch (error) { throw new IoError("invalid-xml", String(error)); }
   const root = parsed.rootElement as BpmnDefinitions;
   // Required namespace versions are checked on resolved model extensions, not text.
@@ -103,7 +140,7 @@ async function exportModel(definitions: BpmnDefinitions, format: ExportFormat, o
     return new TextEncoder().encode(serialized.xml);
   }
   if (format !== "drawio" && format !== "sparx") throw new IoError("unsupported-model", "Unknown export format");
-  const pages = readReferencePages(definitions, options?.businessPolicy, options?.descriptor?.uri);
+  const pages = readReferencePages(definitions, options?.businessPolicy, options?.descriptor?.uri, format === "drawio", options);
   const config = fixedConfig ??= freeze(resolveConfig({}));
   return new TextEncoder().encode(format === "drawio" ? referenceDrawio(pages, { ...config, ...options }) : referenceSparx(pages, { ...config, ...options }));
 }

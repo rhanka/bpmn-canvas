@@ -35,7 +35,7 @@ function slug(text: string, prefix: string): string {
 
 interface SElement { id: string; type: string; name: string; parent: string | undefined; b: RefBox }
 interface SLane { id: string; name: string; b: RefBox }
-interface SConnector { id: string; source: string; target: string; name: string; kind: "sequence" | "ASSOC"; waypoints: readonly RefPoint[]; exitX: number; exitY: number; entryX: number; entryY: number }
+interface SConnector { id: string; source: string; target: string; name: string; kind: "sequence" | "ASSOC"; direction?: "One" | "None"; waypoints: readonly RefPoint[]; exitX: number; exitY: number; entryX: number; entryY: number }
 
 /** BPMN (as shown) → the reference Sparx file. */
 export function referenceSparx(pages: readonly RefPage[], options?: IoOptions): string {
@@ -87,9 +87,14 @@ export function referenceSparx(pages: readonly RefPage[], options?: IoOptions): 
       }
       const s = page.nodes.get(conn.source)!.label;
       const t = page.nodes.get(conn.target)!.label;
+      const { paints } = page.presentation;
+      const paint = conn.kind === "data" ? paints.data : conn.kind === "document" ? paints.document : conn.kind === "neutral" ? paints.neutral : undefined;
+      // A trigger is a directed call-to-start link: it keeps its stored direction, other classes read their arrow.
+      const direction = conn.kind === "trigger" ? "One" : paint ? (paint.arrow === "none" ? "None" : "One") : undefined;
       connectors.push({
         id: fresh(`${s}_${t}`, "Flow"), source: elemIds.get(conn.source)!, target: elemIds.get(conn.target)!, name: conn.label || "",
-        kind: conn.kind === "sequence" ? "sequence" : "ASSOC", waypoints: pts.length > 2 ? pts.slice(1, -1) : [], exitX, exitY, entryX, entryY,
+        kind: conn.kind === "sequence" ? "sequence" : "ASSOC", ...(conn.configuredStyle && direction ? { direction } : {}),
+        waypoints: pts.length > 2 ? pts.slice(1, -1) : [], exitX, exitY, entryX, entryY,
       });
     }
     return { name: page.name, procId, swimlanes, elements, connectors };
@@ -114,7 +119,7 @@ export function referenceSparx(pages: readonly RefPage[], options?: IoOptions): 
     }
     for (const c of page.connectors) {
       const fid = normalizeId(c.id);
-      if (c.kind === "ASSOC") processChildren.push(xmlNode("bpmn:association", { id: fid, sourceRef: normalizeId(c.source), targetRef: normalizeId(c.target) }));
+      if (c.kind === "ASSOC") processChildren.push(xmlNode("bpmn:association", { id: fid, sourceRef: normalizeId(c.source), targetRef: normalizeId(c.target), ...(c.direction ? { associationDirection: c.direction } : {}) }));
       else processChildren.push(xmlNode("bpmn:sequenceFlow", { id: fid, name: c.name, sourceRef: normalizeId(c.source), targetRef: normalizeId(c.target) }));
     }
     roots.push(xmlNode("bpmn:process", { id: procId, name: page.name, isExecutable: "false" }, processChildren));

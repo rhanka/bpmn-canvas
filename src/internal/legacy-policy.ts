@@ -1,5 +1,7 @@
-import { annotationRole, applicationHost, roleLabel, type BusinessPolicy } from "./business-policy.js";
-import { readBusinessPolicy } from "./policy-admission.js";
+import { annotationRole, applicationHost, roleLabel, type ApplicationTokens, type BusinessPolicy } from "./business-policy.js";
+import type { RenderOptions } from "../types.js";
+import { tokensFromOptions } from "./token-options.js";
+import { readBusinessPolicy, validatePresentationOverrides } from "./policy-admission.js";
 import { measureApplication, textWidth, wrapText } from "./textMetrics.js";
 import { ProfileContractError } from "../profile/canonical.js";
 
@@ -14,7 +16,7 @@ export function badgeSize(name: string, hostWidth: number, policy?: BusinessPoli
   const { width, height } = measureApplication(name, hostWidth, policy);
   return { width, height };
 }
-export function badgeBoxes(names: readonly string[], hostWidth: number, hostHeight: number, policy?: BusinessPolicy): Rec[] {
+export function badgeBoxes(names: readonly string[], hostWidth: number, hostHeight: number, policy?: BusinessPolicy) {
   const a = layoutPolicy(policy).appBadge;
   const sizes = names.map(name => badgeSize(name, hostWidth, policy));
   let x = (hostWidth - sizes.reduce((n, size) => n + size.width, 0) - a.gap * Math.max(0, sizes.length - 1)) / 2;
@@ -42,6 +44,7 @@ export function lookTokens(look: Rec, overrides: Rec = {}): { tokens: Rec; named
   if (typeof given.stroke === "string") for (const key of lineKeys) { tokens[key] = given.stroke; named.add(key); }
   if (typeof given.fill === "string") { tokens.taskFill = given.fill; named.add("taskFill"); }
   Object.assign(tokens, given);
+  validatePresentationOverrides(tokens);
   if (given.docLink === undefined && given.link !== undefined) tokens.docLink = tokens.link;
   if (given.laneHeaderFill === undefined && given.laneFill !== undefined) tokens.laneHeaderFill = tokens.laneFill;
   if (given.taskFillEnd === undefined && typeof tokens.taskFill === "string" && tokens.taskFill !== look.tokens.taskFill) tokens.taskFillEnd = shadeColor(tokens.taskFill, 0.95);
@@ -76,6 +79,18 @@ export function selectLook(request: Rec = {}, policy?: BusinessPolicy): Rec {
     if (look.renderer === "recolor" && given) out.named = resolved.named;
   }
   return out;
+}
+
+export type ApplicationPresentationOptions = Omit<RenderOptions,
+  "businessPolicy" | "profileOptions" | "minSize" | "signal">;
+
+export function resolveApplicationTokens(policy?: BusinessPolicy, options?: ApplicationPresentationOptions): ApplicationTokens | undefined {
+  const profile = options?.profile;
+  if (profile !== undefined && (typeof profile !== "string" || !profile.trim())) return {};
+  const look = policy?.presentation?.looks?.find((value: Rec) =>
+    profile === undefined ? value.renderer === "annotated" : value.alias === profile);
+  if (look?.renderer !== "annotated" || !look.tokens) return {};
+  return lookTokens(look, options ? tokensFromOptions(options) : undefined).tokens;
 }
 export function paletteEntries(policy?: BusinessPolicy): Rec[] {
   return (policy?.presentation?.palette?.entries ?? []).map((entry: Rec) => {

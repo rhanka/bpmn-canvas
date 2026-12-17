@@ -61,6 +61,15 @@ export interface AnnotatedTokens {
    * look draws plain dashed lines); true follows the BPMN notation.
    */
   readonly dataLinkArrow: boolean;
+  readonly docLinkArrow?: "none" | "open" | "triangle-open";
+  readonly dataLinkDash?: string;
+  readonly roleLabelCase?: "none" | "upper";
+  readonly appLabelCase?: "none" | "upper";
+  readonly appLabelWeight?: number;
+  readonly gatewayLabelWeight?: number;
+  readonly branchLabelText?: string;
+  readonly branchLabelCase?: "none" | "upper";
+  readonly branchLabelWeight?: number;
   readonly taskLine: string;
   /** Start tone of the horizontal task gradient. */
   readonly taskFill: string;
