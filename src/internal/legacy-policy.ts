@@ -59,6 +59,9 @@ export function selectLook(request: Rec = {}, policy?: BusinessPolicy): Rec {
   const look = policy?.presentation?.looks?.find((look: Rec) => look.alias === request.look);
   if (request.look !== undefined && !look) return { status: "refused", code: "profile-symbol" };
   const out: Rec = { status: "ok", renderer: look?.renderer ?? "upstream", modelerModules: [], viewerModules: [], paletteFloor: look?.paletteFloor ?? 0, markerSelectors: [...(look?.markerSelectors ?? [])] };
+  // A look whose data names a DOM class prefix keeps it: the 0.3 class names are a published surface
+  // consumers style. Every other look keeps the category prefix of the drawing modules.
+  if (typeof request.classPrefix === "string") out.classPrefix = request.classPrefix;
   if (!look) {
     if (policy?.presentation?.legacyOptions?.annotatedPalette !== undefined && request.options?.palette === policy.presentation.legacyOptions.annotatedPalette) out.modelerModules.push("annotated-palette");
     return out;

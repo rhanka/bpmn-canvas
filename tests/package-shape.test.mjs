@@ -95,7 +95,8 @@ test("npm pack contents stay inside the positive allowlist", () => {
     encoding: "utf8",
   });
   const [info] = JSON.parse(out);
-  const allowed = [/^dist\//, /^LICENSE$/, /^THIRD_PARTY_NOTICES\.md$/, /^licenses\//, /^README\.md$/, /^package\.json$/];
+  // The built-in look is data, not code: one policy file ships next to the compiled package (see policy/NOTES.md).
+  const allowed = [/^dist\//, /^policy\/reference-look\.json$/, /^LICENSE$/, /^THIRD_PARTY_NOTICES\.md$/, /^licenses\//, /^README\.md$/, /^package\.json$/];
   for (const f of info.files) {
     assert.ok(allowed.some((re) => re.test(f.path)), `unexpected packed file: ${f.path}`);
   }

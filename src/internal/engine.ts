@@ -1,3 +1,4 @@
+import { validateLayoutPolicyFields } from "./policy-admission.js";
 import { selectLook } from "./legacy-policy.js";
 import type { BusinessPolicy } from "./business-policy.js";
 import { ProfileContractError } from "../profile/canonical.js";
@@ -6,6 +7,7 @@ import { ProfileContractError } from "../profile/canonical.js";
  * the engine is loaded when a canvas or a render is actually created.
  */
 import type { BpmnCanvasConfig, ProfileDefinition } from "./contracts.js";
+import { isLookPrefix, lookClassesModule } from "./look-classes.js";
 import type { ResolvedTextStyles } from "./text-style.js";
 import type { AnnotatedTokens, ProfileId, ProfileOptions } from "../types.js";
 
@@ -77,9 +79,21 @@ export function loadViewer(): Promise<ViewerCtor> {
   return viewerPromise;
 }
 
+/** The shipped look answers only for the profile id it declares; every other id keeps the 0.4 rule. */
+async function builtInLookFor(id: ProfileId): Promise<{ policy: BusinessPolicy; classPrefix: string } | undefined> {
+  if (!id) return undefined;
+  const { BUILTIN_LOOK, BUILTIN_CLASS_PREFIX, claimsProfile } = await import("./builtin-look.js");
+  return claimsProfile(id) ? { policy: BUILTIN_LOOK, classPrefix: BUILTIN_CLASS_PREFIX } : undefined;
+}
+
 export async function loadProfile(id: ProfileId, tokens?: Partial<AnnotatedTokens>, options: ProfileOptions = {}, businessPolicy?: BusinessPolicy): Promise<ProfileDefinition> {
-  const request = { ...(id ? { look: id } : {}), tokens, options };
-  const selection = selectLook(request, businessPolicy);
+  validateLayoutPolicyFields(businessPolicy);
+  // A profile id the package ships data for draws without an injected policy; an explicit policy always wins,
+  // and every other profile keeps the 0.4 rule: a look the caller does not inject is refused.
+  const builtIn = businessPolicy ? undefined : await builtInLookFor(id);
+  const policy = businessPolicy ?? builtIn?.policy;
+  const request = { ...(id ? { look: id } : {}), tokens, options, ...(builtIn ? { classPrefix: builtIn.classPrefix } : {}) };
+  const selection = selectLook(request, policy);
   if (selection.status === "refused") throw new ProfileContractError(selection.code);
   const registry: Record<string, unknown> = {};
   if (selection.modelerModules.includes("annotated-renderer")) {
@@ -89,7 +103,13 @@ export async function loadProfile(id: ProfileId, tokens?: Partial<AnnotatedToken
   if (selection.modelerModules.includes("recolor-renderer")) registry["recolor-renderer"] = (await import("../presentation/recolor/renderer.js")).RecolorRendererModule;
   if (selection.modelerModules.includes("flat-renderer")) registry["flat-renderer"] = (await import("../presentation/recolor/flat.js")).FlatRendererModule;
   if (selection.modelerModules.includes("annotated-palette")) registry["annotated-palette"] = (await import("../presentation/annotated/palette.js")).AnnotatedPaletteModule;
-  return { id, renderer: selection.renderer, modelerModules: selection.modelerModules.map((id: string) => registry[id]), viewerModules: selection.viewerModules.map((id: string) => registry[id]), paletteFloor: selection.paletteFloor, markerSelectors: selection.markerSelectors, ...(selection.tokens ? { tokens: selection.tokens } : {}), ...(selection.named ? { named: selection.named } : {}), ...(businessPolicy ? { businessPolicy } : {}) };
+  // A look whose data names its class prefix gives the live canvas those class names, not only the saved SVG.
+  if (isLookPrefix(selection.classPrefix)) {
+    registry["look-classes"] = lookClassesModule(selection.classPrefix);
+    selection.modelerModules.push("look-classes");
+    selection.viewerModules.push("look-classes");
+  }
+  return { id, renderer: selection.renderer, ...(selection.classPrefix ? { classPrefix: selection.classPrefix } : {}), modelerModules: selection.modelerModules.map((id: string) => registry[id]), viewerModules: selection.viewerModules.map((id: string) => registry[id]), paletteFloor: selection.paletteFloor, markerSelectors: selection.markerSelectors, ...(selection.tokens ? { tokens: selection.tokens } : {}), ...(selection.named ? { named: selection.named } : {}), ...(policy ? { businessPolicy: policy } : {}) };
 }
 
 export function profileConfig(instanceId: string, profile: ProfileDefinition, paletteColumns?: "auto" | 1 | 2, ioSetSelections?: Readonly<Record<string, string>>, text: ResolvedTextStyles = {}): BpmnCanvasConfig {

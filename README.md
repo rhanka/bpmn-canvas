@@ -21,7 +21,7 @@ category from the migration inventory rather than a value supplied by this packa
 A BPMN 2.0 editing canvas built on [bpmn-js](https://github.com/bpmn-io/bpmn-js):
 framework-independent core, optional React and assistant-ui adapters.
 
-Status: 0.4.0. The API below is implemented and tested but not frozen (0.x). Changes: see
+Status: 0.4.1. The API below is implemented and tested but not frozen (0.x). Changes: see
 [Upgrading from 0.3](#upgrading-from-03), [Upgrading from 0.2](#upgrading-from-02) and
 [Upgrading from 0.1](#upgrading-from-01).
 
@@ -118,6 +118,10 @@ A look is selected by the injected alias, not by a built-in name: `profile: "loo
 annotated look, `profile: "look-recolor"` the recolor look, `profile: "look-plain"` the upstream notation.
 Defaults are the injected look's `tokens`; the [migration guide](docs/migration-0.3-to-0.4.md) lists every
 removed default and its injected replacement.
+
+One look ships: `profile: "legend"` draws the 0.3 legend look with no `businessPolicy` (its own palette,
+metrics, layout and the 0.3 `legend-*` class names in the live canvas and in the exported SVG;
+`tokens.fontSize` still applies on top), and an injected `businessPolicy` still wins.
 
 ## The workshop (`/react`)
 
@@ -507,8 +511,9 @@ ships with the package (monochrome masks, SVG files under `dist/assets/inline/`)
 
 ### Navigation markers
 
-The collapsed sub-process `[+]` and the external-process icon carry `data-marker` and the class
-`annotated-marker`. The lib's CSS lets a click land on the marker itself and keeps the body of the element
+The collapsed sub-process `[+]` and the external-process icon carry `data-marker` and the marker class:
+`legend-marker` in the built-in legend look, `annotated-marker` in the injected looks, both styled by the
+package palette CSS. The lib's CSS lets a click land on the marker itself and keeps the body of the element
 selectable and draggable, so a host can tell a body click from a marker click. A host that resolves diagrams
 from marker clicks supplies its own rule through the workshop resolver prop or `businessPolicy.navigation`.
 

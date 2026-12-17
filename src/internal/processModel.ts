@@ -1,4 +1,6 @@
-import { applicationPresentation, annotationRole, roleLabel, applicationHost, classifyAssociation, isExternalLaneEligible, metadataValue, type ApplicationTokens, type BusinessPolicy } from "./business-policy.js";
+import { validateLayoutPolicyFields } from "./policy-admission.js";
+import { metadataText, normalizeProcessDocument } from "./process-normalization.js";
+import { applicationPresentation, annotationRole, roleLabel, applicationHost, classifyAssociation, isExternalLaneEligible, type ApplicationTokens, type BusinessPolicy } from "./business-policy.js";
 import { resolveApplicationTokens, type ApplicationPresentationOptions } from "./legacy-policy.js";
 // BPMN XML -> layout input. Adapted from an internal TypeScript implementation that
 // mirrors an internal Python model (parse a process, normalize connection kinds and
@@ -25,6 +27,7 @@ const ACTIVITY_TAGS = new Set([
   "startEvent", "endEvent", "intermediateThrowEvent", "intermediateCatchEvent",
 ]);
 const ACTIVITY_TYPES = new Set(["task", "subprocess", "call"]);
+const DI = "http://www.omg.org/spec/BPMN/20100524/DI";
 
 type N = LayoutNode & { _pending?: boolean };
 const local = (el: Element): string => el.localName;
@@ -32,10 +35,6 @@ const kids = (el: Element, name: string): Element[] => [...el.children].filter((
 const tOf = (n: LayoutNode): string => (n.type || "task").trim().toLowerCase();
 const idOf = (el: Element): string => el.getAttribute("id") ?? "";
 const isPort = (node: LayoutNode): boolean => ["port-in", "port-out"].includes(tOf(node));
-
-function metadataText(el: Element, path: readonly string[]): string | undefined {
-  return metadataValue(kids(el, "documentation").map(entry => entry.textContent ?? ""), path);
-}
 
 function processOwner(el: Element | undefined): Element | null {
   for (let parent = el?.parentElement; parent; parent = parent.parentElement) {
@@ -48,12 +47,14 @@ export type ParsedProcess = { id: string; proc: LayoutProcessInput };
 
 /** Every process of a BPMN XML, parsed like the agent's bpmn_xml_to_process_list. */
 export function parseProcesses(xml: string, policy?: BusinessPolicy, options?: ApplicationPresentationOptions): ParsedProcess[] {
-  return parseProcessesForCollaboration(xml, policy, undefined, resolveApplicationTokens(policy, options));
+  return parseProcessesForCollaboration(xml, policy, undefined, undefined, undefined, resolveApplicationTokens(policy, options));
 }
 
-export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string, tokens = resolveApplicationTokens(policy)): ParsedProcess[] {
+export function parseProcessesForCollaboration(xml: string, policy?: BusinessPolicy, collaborationId?: string, movedArtifacts?: Element[], diagramId?: string, tokens = resolveApplicationTokens(policy)): ParsedProcess[] {
+  validateLayoutPolicyFields(policy);
   if (typeof DOMParser === "undefined") throw new Error("parseProcesses needs a DOM (DOMParser)");
   const doc = new DOMParser().parseFromString(xml, "application/xml");
+  if (policy?.classification.metadata?.normalization) normalizeProcessDocument(doc, policy, collaborationId, movedArtifacts, diagramId);
   const roots = [...doc.documentElement.children];
   // bpmn-js keeps annotations / associations moved or created on a
   // collaboration diagram in the collaboration (bpmn_edit does the same).
@@ -62,7 +63,15 @@ export function parseProcessesForCollaboration(xml: string, policy?: BusinessPol
     .flatMap((c) => [...c.children].filter((a) => local(a) === "textAnnotation" || local(a) === "association"));
   const processes = roots.filter((c) => local(c) === "process");
   const metadata = policy?.classification.metadata;
-  if (!metadata) return processes.map(p => ({ id: idOf(p), proc: parseProcess(p, collab, policy, undefined, undefined, tokens) }));
+  if (!metadata) {
+    const diagramOrder = policy?.presentation?.layout?.reservedBands?.dataOrder === "diagram";
+    const ownersOf = (p: Element): Element[] | undefined => !diagramOrder ? undefined : [
+      ...(collaborationId === undefined ? [p] : []),
+      ...collaborations.filter(c => (collaborationId === undefined || idOf(c) === collaborationId) &&
+        kids(c, "participant").some(pool => pool.getAttribute("processRef") === idOf(p))),
+    ];
+    return processes.map(p => ({ id: idOf(p), proc: parseProcess(p, collab, policy, undefined, undefined, diagramId, ownersOf(p), tokens) }));
+  }
 
   const byId = new Map(processes.map(p => [idOf(p), p]));
   const participants = new Map<Element, Element>();
@@ -101,7 +110,7 @@ export function parseProcessesForCollaboration(xml: string, policy?: BusinessPol
     const artifacts = participant?.parentElement ? [...participant.parentElement.children].filter(
       el => local(el) === "textAnnotation" || local(el) === "association",
     ) : [];
-    return { id: idOf(p), proc: parseProcess(p, artifacts, policy, participant, companions.get(p), tokens) };
+    return { id: idOf(p), proc: parseProcess(p, artifacts, policy, participant, companions.get(p), diagramId, undefined, tokens) };
   });
 }
 
@@ -123,7 +132,7 @@ function processArtifacts(procEl: Element, collab: Element[]): Element[] {
   return collab.filter((a) => keep.has(a.getAttribute("id")));
 }
 
-function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolicy, participant?: Element, companion?: LayoutCompanion, tokens?: ApplicationTokens): LayoutProcessInput {
+function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolicy, participant?: Element, companion?: LayoutCompanion, diagramId?: string, planeOwners?: Element[], tokens?: ApplicationTokens): LayoutProcessInput {
   const metadata = policy?.classification.metadata;
   const all = [procEl, ...procEl.getElementsByTagName("*")];
   for (const art of processArtifacts(procEl, collab)) all.push(art, ...art.getElementsByTagName("*"));
@@ -262,6 +271,32 @@ function parseProcess(procEl: Element, collab: Element[], policy?: BusinessPolic
       const other = art === c.target ? c.source : c.target;
       taskLane.set(art, laneMembers.get(other) ?? 0);
     }
+  }
+  if (policy?.presentation?.layout?.reservedBands?.dataOrder === "diagram") {
+    const ownerIds = new Set((planeOwners ?? [participant?.parentElement ?? procEl]).map(idOf).filter(Boolean));
+    // The open diagram alone orders the band: another plane can show the same edges in another
+    // order and must not leak into the plane that is laid out.
+    const diagrams = [...procEl.ownerDocument.getElementsByTagNameNS(DI, "BPMNDiagram")];
+    const shown = diagramId === undefined ? diagrams[0] : diagrams.find(el => idOf(el) === diagramId);
+    const planes = shown ? [...shown.getElementsByTagNameNS(DI, "BPMNPlane")]
+      : diagrams.length ? [] : [...procEl.ownerDocument.getElementsByTagNameNS(DI, "BPMNPlane")];
+    const owned = planes.filter(plane => ownerIds.has(plane.getAttribute("bpmnElement") ?? ""));
+    const order = new Map<string, number>();
+    for (const plane of owned) for (const edge of plane.children) {
+      const ref = edge.getAttribute("bpmnElement");
+      if (edge.localName === "BPMNEdge" && ref && !order.has(ref)) order.set(ref, order.size);
+    }
+    const data = conns.filter(c => c.kind === "data").sort((a, b) => {
+      const ai = order.get(a.id!) ?? Infinity;
+      const bi = order.get(b.id!) ?? Infinity;
+      if (ai !== bi) return ai - bi;
+      const source = byId.get(a.id!)!;
+      const target = byId.get(b.id!)!;
+      if (source === target) return 0;
+      return source.compareDocumentPosition(target) & 4 ? -1 : 1;
+    });
+    let index = 0;
+    for (let i = 0; i < conns.length; i++) if (conns[i]!.kind === "data") conns[i] = data[index++]!;
   }
   const proc: LayoutProcessInput = { name: procEl.getAttribute("name") || procEl.getAttribute("id") || "", lanes, connections: conns };
   if (participant) proc.participantId = idOf(participant);

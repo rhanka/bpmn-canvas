@@ -34,7 +34,18 @@
             "labelPath": { "$ref": "#/$defs/documentationPath" },
             "external": { "type": "string", "minLength": 1 },
             "role": { "type": "string", "minLength": 1 },
-            "reference": { "type": "string", "minLength": 1 }
+            "reference": { "type": "string", "minLength": 1 },
+            "normalization": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["externalLaneName", "referenceLaneName", "referenceParticipantName", "externalCalls"],
+              "properties": {
+                "externalLaneName": { "type": "string", "minLength": 1 },
+                "referenceLaneName": { "type": "string", "minLength": 1 },
+                "referenceParticipantName": { "type": "string", "minLength": 1 },
+                "externalCalls": { "enum": ["all", "marked"] }
+              }
+            }
           }
         }
       }
@@ -275,7 +286,13 @@
             "poolGap": { "$ref": "#/$defs/size" },
             "referenceInset": { "$ref": "#/$defs/size" },
             "itemGap": { "$ref": "#/$defs/size" },
-            "attachmentInset": { "$ref": "#/$defs/size" }
+            "attachmentInset": { "$ref": "#/$defs/size" },
+            "referenceMargin": { "$ref": "#/$defs/size" },
+            "referenceDepartureOffset": { "$ref": "#/$defs/size" },
+            "itemDepartureOffset": { "$ref": "#/$defs/size" },
+            "hostApproachOffset": { "$ref": "#/$defs/size" },
+            "routeBelowApplication": { "type": "boolean" },
+            "dataOrder": { "const": "diagram" }
           }
         }
       }

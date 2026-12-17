@@ -23,12 +23,13 @@
   "Stage B2 ruling on the replay of C24 onto main fec4dae (spec author, classes A and B3): four inputs whose collaboration shared its ID with a call activity, refused by the public parser (invalid-semantics), get a unique collaboration ID; the rows I-0001 and I-0002 of a squash-preparation note absent from the tracked tree, counted by P-006 as presence conflicts, are reclassified context-generic (rule R-162)",
   "Stage B2 step 6 rebind ruling (spec author, step 6 of the same work order): 28 LX-AT-2 occurrences reviewed (15 renamed away, 4 accepted where they sit, 9 moved to block B modules with records R-11 to R-14; the appended-row pairing of the guard withdrawn); the sealed classifier exports restored through a block B re-export module (records R-15 to R-17 under the R2' ground); the S-1 hook rows reclassified legacy-api (rule R-134) with the S-1 record R-18",
   "Stage B2 step 9 README correction round (spec author, step 9 of the same work order): two README defects of the step 6 rebind corrected (the RV-21 token-table cell and the receipt list of the seal hygiene), no expected value changes",
-  "Stage B2 phase 2 integration (spec author, stage B2 phase 2 of the same work order): main vendor-py rebind carried, navigation mapping records RV-22 and RV-23"
+  "Stage B2 phase 2 integration (spec author, stage B2 phase 2 of the same work order): main vendor-py rebind carried, navigation mapping records RV-22 and RV-23",
+  "Owner ruling on the built-in look (0.4.1 look round): the 0.4 neutralisation covered company, brand and product names only, so the generic notation tags [App] and [Doc] and the look colours return exactly as in 0.3.0, and the zero-list entry LX-PR-3 (six-digit colour) is withdrawn"
  ],
  "precedence": "DESIGN R3.3 > harmonization > review",
  "author": "Opus (claude-opus-5-5), spec author, owner exception",
  "reviewer": "gpt-6-astra, max effort",
- "reviewStatus": "single seal fix round applied; integration micro-reseal (history guard and I1) applied; Unicode literal restoration (leading U+00A0 classification vector) applied; P-006 reviewed selector-branch allowance RA-01 and lot-5 CR-10 rebind applied; I1 relocation of three base rows of src/react/workshop.tsx (RL-01 to RL-03) applied; final spec rebind after the block B fix round applied (RL-01 to RL-03 retired); stage B2 micro-reseal applied (unique collaboration ID in four inputs, rows I-0001 and I-0002 reclassified context-generic); stage B2 step 6 rebind applied (records R-04 to R-18 under existing and new reviewed tokens RV-14 to RV-21, rule R-134 and rows I-1157 and I-1159 reclassified legacy-api, appended-row pairing of the guard withdrawn, S-1 witness without Git object reads); stage B2 step 9 README correction applied; stage B2 phase 2 integration applied; pending targeted verification and conductor acceptance",
+ "reviewStatus": "single seal fix round applied; integration micro-reseal (history guard and I1) applied; Unicode literal restoration (leading U+00A0 classification vector) applied; P-006 reviewed selector-branch allowance RA-01 and lot-5 CR-10 rebind applied; I1 relocation of three base rows of src/react/workshop.tsx (RL-01 to RL-03) applied; final spec rebind after the block B fix round applied (RL-01 to RL-03 retired); stage B2 micro-reseal applied (unique collaboration ID in four inputs, rows I-0001 and I-0002 reclassified context-generic); stage B2 step 6 rebind applied (records R-04 to R-18 under existing and new reviewed tokens RV-14 to RV-21, rule R-134 and rows I-1157 and I-1159 reclassified legacy-api, appended-row pairing of the guard withdrawn, S-1 witness without Git object reads); stage B2 step 9 README correction applied; stage B2 phase 2 integration applied; built-in look round applied (owner ruling: the palette colours and the generic [App] and [Doc] tags are not names, so LX-PR-3 leaves the zero list and tests/helpers/brand.mjs returns to the eight names); pending targeted verification and conductor acceptance",
  "previousSeals": [
   {
    "sha256": "d432a1d5cb3a727debc7d51dffa2fd1446a30d64a5c97d645108dd1b58777ff5",
@@ -99,6 +100,13 @@
    "cases": 111,
    "occurrenceRows": 3381,
    "verdict": "integrated into the workbench branch; the stage B2 phase 2 integration carries the main vendor-py rebind and adds the navigation mapping records RV-22 and RV-23"
+  },
+  {
+   "sha256": "0fabab755365beaee76460180a2cdbc812a25aa3ce1029125cc67da2de04a1fb",
+   "round": "built-in look (owner ruling: the colours and the generic tags are not names)",
+   "cases": 111,
+   "occurrenceRows": 3381,
+   "verdict": "integrated into the workbench branch; the built-in look round restored the [App] and [Doc] tags and the look colours of 0.3.0, which withdrew the colour entry of the zero list (LX-PR-3) and returned tests/helpers/brand.mjs to the eight names"
   },
   {
    "sha256": "e9eb3c559822e8e128b37651a1380debef7b1f7c7a809e689b2010fe1ed16d78",
@@ -205,7 +213,7 @@
   },
   {
    "file": "../../../helpers/brand.mjs",
-   "sha256": "5469c034bbc39bf89c7758e0974a29c96205d149da06b816485f468be7bb9c87",
+   "sha256": "1203ee4ebdb1bdd15bd80e1f48a6e3e72026d6b1ae52560bb25f97657250bf23",
    "role": "hash-only brand token helper imported by the scanner"
   }
  ],
@@ -363,22 +371,22 @@
   {
    "path": "cases/x24-L-001-occurrences.json",
    "bytes": 1620,
-   "sha256": "03fd0edc7fc068f55aa70cf4fe1d5f3fa528c40cf4be58d8466bb26497f38835"
+   "sha256": "0eafbec029354432f742f1904c7c6cc8940cf8b57b2dfc7a87d569cee6fa637d"
   },
   {
    "path": "cases/x24-L-002-distribution-members.json",
    "bytes": 1509,
-   "sha256": "cf73152c898b7b0e3ca4f665fa7aec868f8563b856d4e5718fb74d83c5910875"
+   "sha256": "aad8c725f5c84255ea43cb89b09d75a35bdb11ed8ca58cc7ccd006709ff26679"
   },
   {
    "path": "cases/x24-L-003-modules.json",
    "bytes": 3241,
-   "sha256": "b027616925b01943ba85bb9537aefc912d5952620bcf42d5fb881f289b8c83b6"
+   "sha256": "4dc725450e7f89ff35f1d3a2468034eb8ec86b092d0c84f973ff1838ee5f246c"
   },
   {
    "path": "cases/x24-L-004-zero-unmatched.json",
    "bytes": 1336,
-   "sha256": "a00dc5630f4917426baa76bee3c6400aa0948f4265f7286562941e3f510886bb"
+   "sha256": "6643a341e811299155608077490724e6c6345eeb6a6fde46b0912aefe5e864b3"
   },
   {
    "path": "cases/x24-L-005-legacy-value-pins.json",
@@ -388,12 +396,12 @@
   {
    "path": "cases/x24-L-006-literal-free-seal.json",
    "bytes": 1239,
-   "sha256": "bb91b7b54840062f1ea032582a8387726292696cc1751f3adfde5c90cc92009f"
+   "sha256": "02b1af82a9260ce6986254673d3be09cbfbc79658dac3049591b6f138ce76aff"
   },
   {
    "path": "cases/x24-P-001-probe-1-original.json",
    "bytes": 960,
-   "sha256": "5b627d02c3e68c49e177819ceb77e6806f61a1eb7c028c35cee676142fdf29cd"
+   "sha256": "4c860cdc73199c90d779e2017e1a4f575f66328a9429dcaf8bd6fc79a06cbfc8"
   },
   {
    "path": "cases/x24-P-002-probe-1-no-policy.json",
@@ -413,12 +421,12 @@
   {
    "path": "cases/x24-P-005-probe-2-ledger-rows.json",
    "bytes": 1483,
-   "sha256": "9a5aa26c52cc8ae8a6ce77f7acf3937166bd94509fe811f63332bb3a4ca1298e"
+   "sha256": "1c0306737195d483886738f645a08721a25c7774b49f47392c7ca5cd512b40da"
   },
   {
    "path": "cases/x24-P-006-probe-2-rescan.json",
    "bytes": 959,
-   "sha256": "c0acf9628bf5f99cf01704b96f4e7e00c1d9a07a3d7a84e1ddc3750321d6da2c"
+   "sha256": "d975269c2f8de5e740d1c135ba8b86aea9ae6bd1d8148a4aa74b9e73bfafef28"
   },
   {
    "path": "cases/x24-P-007-probe-2-distribution.json",
@@ -862,8 +870,8 @@
   },
   {
    "path": "derive/seal.mjs",
-   "bytes": 13408,
-   "sha256": "658f0d73d4ed4dce0d12fdd500275b19d22891bb6923d62051d829eeb068a31e"
+   "bytes": 14360,
+   "sha256": "f7c920902e5ad7ce7ad0d09690dd6f22ed9667ed173cb44b6c4757c1440f8ed2"
   },
   {
    "path": "derive/sourcemap.mjs",
@@ -958,7 +966,7 @@
   {
    "path": "ledger.json",
    "bytes": 3655802,
-   "sha256": "229b1d77a288d3ee1a13dba7a31467d73464def5f1a8673afe7138500c25bb80"
+   "sha256": "b9a38d53b9bf69abf59877bf9480854d5c583a0293a906bab41f801592ee9af1"
   },
   {
    "path": "legacy-values.json",
@@ -967,8 +975,8 @@
   },
   {
    "path": "lexicon.json",
-   "bytes": 207146,
-   "sha256": "40288706f671d9fb0bced2ceef67241c3bf80498bfe14c439b5b78c75aa19740"
+   "bytes": 207143,
+   "sha256": "0ce0f101c82598725d991194f1f7d7827fed11e99cbb2719c756da651dd5319a"
   },
   {
    "path": "literal-set.json",
@@ -978,7 +986,7 @@
   {
    "path": "manifest.json",
    "bytes": 48170,
-   "sha256": "071d9bb52f1a8c8f32a8019537ec930a0647039bdf15aff953cd6ac867f3a889"
+   "sha256": "8514766bbd81d2da0f6ca0955ac6b1e9fa227b8d319a6ccd9d5a25fa385cab86"
   },
   {
    "path": "policy/business-policy-1.schema.json",
@@ -1002,8 +1010,8 @@
   },
   {
    "path": "probe-expectations.json",
-   "bytes": 21513,
-   "sha256": "8fe906614c1461363f336bbb10893caea0b9cfe1092028e20a4a0e3ae27cec78"
+   "bytes": 21502,
+   "sha256": "32f3b484f7c4cbbc4b2b960536f1e76f8d260ed31b37a26cefbf118aa8a66d0d"
   }
  ],
  "external": [

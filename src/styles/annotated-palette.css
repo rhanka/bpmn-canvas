@@ -104,21 +104,29 @@
  * Navigation markers (collapsed sub-process [+], external call icon). diagram-js draws a transparent
  * hit rectangle over the whole element; without these rules it swallows every click and a marker can never
  * be the event target. With them, a click on the body targets the body, a click on the marker targets the marker.
+ * A look that publishes its own class names gets the same rules: its marker glyph carries `data-marker`, so
+ * the second selector of each pair keys on that attribute instead of the class family. The attribute name is
+ * generic, so every one of those selectors stays under the canvas that owns the marker.
  */
-.annotated-marker {
+.annotated-marker,
+.djs-visual [data-marker] {
   cursor: pointer;
   pointer-events: all;
 }
 
-.djs-element:has(.annotated-marker) > .djs-hit-all {
+.djs-element:has(.annotated-marker) > .djs-hit-all,
+.djs-element:has([data-marker]) > .djs-hit-all {
   pointer-events: none;
 }
 
 .djs-element:has(.annotated-marker) > .djs-visual,
-.djs-element:has(.annotated-marker) > .djs-visual > * {
+.djs-element:has(.annotated-marker) > .djs-visual > *,
+.djs-element:has([data-marker]) > .djs-visual,
+.djs-element:has([data-marker]) > .djs-visual > * {
   pointer-events: auto;
 }
 
-.djs-element:has(.annotated-marker) > .djs-visual > .annotated-task {
+.djs-element:has(.annotated-marker) > .djs-visual > .annotated-task,
+.djs-element:has([data-marker]) > .djs-visual > [class$="-task"] {
   cursor: move;
 }
