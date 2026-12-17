@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.1 (unreleased)
+## 0.4.1
 
 - Added: the built-in `legend` profile. `renderDiagrams(xml, { profile: "legend" })` and
   `createBpmnCanvas(host, { profile: "legend", xml })` draw the 0.3 legend look with no `businessPolicy`:
