@@ -12,6 +12,13 @@
   and inside the viewport the fit of the live canvas sets. The configuration is a closed shape, refused with
   an error that names the field. Nothing is drawn without the option: no module is registered and every
   existing output stays byte-identical.
+- Added: configured relation and label presentation in the annotated look, opt-in through the business policy
+  and the look tokens. Flow, trigger, data, document and neutral relations are classified once (layout,
+  rendering and formatted export share the classification) and drawn with their own markers and dashes. New
+  optional tokens: `docLinkArrow`, `dataLinkDash`, `roleLabelCase`, `appLabelCase`, `appLabelWeight`,
+  `gatewayLabelWeight`, `branchLabelText`, `branchLabelCase` and `branchLabelWeight`. One multiline application
+  box is fitted per activity. The formatted (`drawio`) export admits the configured companion page, keeps lane
+  identity and writes per-kind edge styles. Without these policy entries and tokens, the output is unchanged.
 
 ## 0.4.1
 
