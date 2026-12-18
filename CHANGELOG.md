@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 (unreleased)
+## 0.5.0
 
 - Added: the `decorations` option of `createBpmnCanvas` and `renderDiagrams`, an opt-in set of diagram
   decorations drawn in the layer of the diagram: a `header` above it (a `title`, either the caller text or
