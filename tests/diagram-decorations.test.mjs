@@ -21,6 +21,7 @@ import { readFileSync } from "node:fs";
 /** The built-in look id, read from the shipped data rather than written here. */ const LOOK = JSON.parse(readFileSync(new URL("../policy/reference-look.json", import.meta.url), "utf8")).policy.presentation.looks.find((entry) => typeof entry.alias === "string").alias;
 import { fileURLToPath } from "node:url";
 import { runInBrowser } from "./browser/harness.mjs";
+import { fixturePolicy } from "./helpers/injected-policy.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const read = (path) => readFileSync(root + path, "utf8");
@@ -33,8 +34,12 @@ const TITLE = "Review of the sample flow";
 const BANNER = "Draft for review";
 /** The name the file stores, which a caller may opt into as the visible title. */
 const STORED_NAME = "Stored diagram name";
+/** The tinted look of the injected policy, read there rather than written here. */
+const TINTED_LOOK = fixturePolicy.presentation.looks.find((entry) => entry.renderer === "recolor").alias;
+/** The flat drawing selector of the injected policy, read there rather than written here. */
+const FLAT_DRAWING = fixturePolicy.presentation.legacyOptions.flatDrawing;
 
-const { readDiagramDecorations, planDecorations, decorationMetrics } = await import(root + "dist/internal/decorations.js");
+const { readDiagramDecorations, planDecorations, decorationMetrics, estimateWidth } = await import(root + "dist/internal/decorations.js");
 
 /** The saved SVG without what changes from one run to the next: the ids the engine generates. */
 const stable = (svg) => svg.replace(/ id="[^"]*"/g, "").replace(/marker-[a-z0-9]+/g, "marker-X").replace(/url\(["']?#[^)"']+["']?\)/g, "url(#X)");
@@ -168,6 +173,50 @@ test("the header sits above the content and the key below or beside it", () => {
   assert.equal(planDecorations(content, { header: {} }, {}).bounds, null, "an empty header has no box");
 });
 
+test("the stated header family reaches the banner and the title block", () => {
+  const content = { x: 20, y: 20, width: 700, height: 320 };
+  const plan = planDecorations(content, { header: { title: "Title", banner: { text: "Draft" }, titleBlock: { width: 240, height: 84, fields: [{ label: "Ref", value: "1" }] }, style: { fontFamily: "Georgia, serif" } } }, {});
+  assert.equal(plan.header?.title?.fontFamily, "Georgia, serif", "the title takes the stated family");
+  assert.equal(plan.header?.banner?.text.fontFamily, "Georgia, serif", "the banner takes the stated family");
+  assert.equal(plan.header?.titleBlock?.fontFamily, "Georgia, serif", "the title block takes the stated family");
+  const own = planDecorations(content, { header: { title: "Title", banner: { text: "Draft", style: { fontFamily: "Example Sans" } }, titleBlock: { width: 240, height: 84, fields: [{ label: "Ref", value: "1" }], style: { fontFamily: "Example Serif" } }, style: { fontFamily: "Georgia, serif" } } }, {});
+  assert.equal(own.header?.banner?.text.fontFamily, "Example Sans", "the banner family wins over the header family");
+  assert.equal(own.header?.titleBlock?.fontFamily, "Example Serif", "the title block family wins over the header family");
+});
+
+test("a key below the diagram keeps its top padding and a bold caption fits its box", () => {
+  const content = { x: 20, y: 20, width: 700, height: 320 };
+  const below = planDecorations(content, { symbolKey: { entries: [{ symbol: "task", caption: "Task" }] } }, {});
+  const key = below.symbolKey;
+  assert.ok(key, "the key is laid out");
+  const first = key.entries[0];
+  assert.equal(first.symbolBox.y - key.box.y, 10, "the first row keeps the top padding");
+  assert.equal(first.captionBox.y - key.box.y, 10, "the caption keeps the top padding");
+  assert.equal(key.box.y + key.box.height - (first.box.y + first.box.height), 10, "the bottom padding matches the top");
+  const caption = "MMMMMMMMMMMMMMMMMMMM";
+  const bold = planDecorations(content, { symbolKey: { entries: [{ symbol: "task", caption }], placement: "right", style: { fontWeight: 700, fontSize: 16 } } }, {});
+  const boldKey = bold.symbolKey;
+  assert.ok(boldKey, "the bold key is laid out");
+  const entry = boldKey.entries[0];
+  assert.ok(entry.captionBox.width >= estimateWidth(entry.captionLines.join(" "), 16, true), "the caption box holds the bold width");
+});
+
+test("root refusals name the field once and a strict size names its bound", () => {
+  const messageOf = (value) => {
+    try {
+      readDiagramDecorations(value);
+    } catch (error) {
+      return String(error?.message ?? error);
+    }
+    assert.fail("the value is refused");
+  };
+  assert.equal(messageOf("header"), 'decorations must be an object (received "header")');
+  assert.equal(messageOf({ unknown: true }), "decorations.unknown must be a known field (received true)");
+  const sized = messageOf({ header: { style: { fontSize: 1 } } });
+  assert.match(sized, /decorations\.header\.style\.fontSize must be a finite number greater than 1 \(received 1\)/);
+  assert.ok(!sized.includes("greater than 0"), "the bound is not understated");
+});
+
 // ------------------------------------------------------------------ the drawings, in a real browser
 
 test("diagram decorations in a real browser", { timeout: 300000 }, async (t) => {
@@ -219,6 +268,8 @@ test("diagram decorations in a real browser", { timeout: 300000 }, async (t) => 
     out.note.upstream = await render(FLOW, { decorations: { note: { enabled: true } } });
     out.note.styled = await render(FLOW, { decorations: { note: { enabled: true, style: { fontSize: 24, fontFamily: "Example Sans", fontWeight: 700 } } } });
     out.note.padded = await render(FLOW, { decorations: { note: { enabled: true, style: { padding: 80 } } } });
+    out.note.tinted = await render(FLOW, { businessPolicy: fixturePolicy, profile: TINTED_LOOK, tokens: { stroke: "#333333" }, decorations: { note: { enabled: true } } });
+    out.note.flat = await render(FLOW, { businessPolicy: fixturePolicy, profile: TINTED_LOOK, profileOptions: { drawing: FLAT_DRAWING }, tokens: { stroke: "#333333" }, decorations: { note: { enabled: true } } });
     out.all = await render(FLOW, { decorations: DECORATED });
     out.refusal.render = await page.evaluate(([x]) => window.dd.renderError(x, { decorations: { header: { titleBlock: { width: -4 } } } }), [FLOW]);
     out.refusal.canvas = await page.evaluate(([x]) => window.dd.canvasError(x, { decorations: { symbolKey: { entries: [{ symbol: "task" }] } } }), [FLOW]);
@@ -372,6 +423,16 @@ test("diagram decorations in a real browser", { timeout: 300000 }, async (t) => 
     assert.ok(padX <= (220 - 1) / 2 && padY <= (60 - 1) / 2, "the placement stays within the frame");
     const baseline = Number(/<tspan[^>]*\sy="([\d.-]+)"/.exec(moved[3])?.[1]);
     assert.ok(Number.isFinite(baseline) && padY + baseline >= 0 && padY + baseline <= 60, "the text baseline stays inside the frame height");
+  });
+
+  await t.test("a plain annotation keeps its frame on a tinted look", () => {
+    for (const [name, diagrams] of [["tinted", r.note.tinted], ["flat", r.note.flat]]) {
+      const svg = one(diagrams).svg;
+      assert.ok(part(svg, "noteFrame"), `${name}: the frame is drawn`);
+      const note = fragment(svg, "Note");
+      assert.ok(/<rect[^>]*stroke-dasharray/.test(note), `${name}: a closed dashed frame`);
+      assert.ok(runs(note).join(" ").includes("Keep"), `${name}: the annotation text is drawn inside the frame`);
+    }
   });
 
   await t.test("every decoration is inside the exported viewBox", () => {

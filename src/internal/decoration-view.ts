@@ -30,8 +30,8 @@ import { contentBounds, shapesOf } from "./viewbox.js";
 
 const DECORATION_CLASS = "bpmn-canvas-decoration";
 const NOTE_CLASS = "bpmn-canvas-note";
-/** Render priority of the note frame: below the annotated drawing, so a role annotation keeps its own shape. */
-const NOTE_PRIORITY = 1400;
+/** Render priority of the note frame: above the drawings that claim every annotation, so a plain annotation takes the frame; role annotations are excluded by canRender. */
+const NOTE_PRIORITY = 1650;
 
 type Any = any; // diagram-js and bpmn-js services are untyped here, as in the profiles.
 

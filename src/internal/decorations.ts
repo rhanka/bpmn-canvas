@@ -111,7 +111,8 @@ const isNumber = (value: unknown): value is number => typeof value === "number" 
 
 function refuse(path: string, requirement: string, value: unknown): never {
   const received = value === undefined ? "nothing" : typeof value === "string" ? JSON.stringify(value) : String(value);
-  throw new DecorationConfigError(`decorations.${path} must be ${requirement} (received ${received})`);
+  const prefix = path === "decorations" || path.startsWith("decorations.") || path.startsWith("decorations[") ? "" : "decorations.";
+  throw new DecorationConfigError(`${prefix}${path} must be ${requirement} (received ${received})`);
 }
 
 function closed(value: unknown, path: string, keys: readonly string[]): Record<string, unknown> {
@@ -133,8 +134,8 @@ function paint(value: unknown, path: string): string {
 }
 
 function number(value: unknown, path: string, minimum: number, strict = false): number {
-  if (!isNumber(value)) refuse(path, `a finite number${strict ? " greater than 0" : ` of at least ${minimum}`}`, value);
-  if (strict ? value <= minimum : value < minimum) refuse(path, strict ? "a finite number greater than 0" : `a finite number of at least ${minimum}`, value);
+  if (!isNumber(value)) refuse(path, `a finite number${strict ? ` greater than ${minimum}` : ` of at least ${minimum}`}`, value);
+  if (strict ? value <= minimum : value < minimum) refuse(path, strict ? `a finite number greater than ${minimum}` : `a finite number of at least ${minimum}`, value);
   return value;
 }
 
@@ -354,7 +355,7 @@ function titleText(header: HeaderDecorations, diagramName: string | undefined): 
 
 function planHeader(content: DecorationBox, header: HeaderDecorations, metrics: DecorationMetrics, diagramName: string | undefined): HeaderPlan | undefined {
   const fontSize = header.style?.fontSize ?? metrics.fontSize ?? DEFAULT_FONT_SIZE;
-  const fontFamily = metrics.fontFamily ?? DEFAULT_FONT_FAMILY;
+  const fontFamily = header.style?.fontFamily ?? metrics.fontFamily ?? DEFAULT_FONT_FAMILY;
   const gap = header.gap ?? GAP;
   const title = titleText(header, diagramName);
   const block = header.titleBlock;
@@ -399,7 +400,7 @@ function planHeader(content: DecorationBox, header: HeaderDecorations, metrics: 
           fontSize: bannerFontSize,
           fontWeight: bannerStyle?.fontWeight ?? 400,
           color: bannerStyle?.color ?? color,
-          fontFamily: bannerStyle?.fontFamily ?? metrics.fontFamily ?? DEFAULT_FONT_FAMILY,
+          fontFamily: bannerStyle?.fontFamily ?? fontFamily,
         },
       },
     }),
@@ -447,8 +448,9 @@ function planSymbolKey(content: DecorationBox, key: SymbolKeyDecorations, metric
   const captionGap = 6;
   const gap = key.gap ?? GAP;
   const lineHeight = Math.ceil(fontSize * LEADING);
-  const captionOf = (entry: { caption: string }) => wrapEstimate(entry.caption, fontSize, Math.max(120, content.width / 2), style.fontWeight !== undefined);
-  const entryWidth = (entry: { caption: string }) => symbolSize + captionGap + Math.max(...captionOf(entry).map((line) => estimateWidth(line, fontSize)));
+  const bold = style.fontWeight !== undefined;
+  const captionOf = (entry: { caption: string }) => wrapEstimate(entry.caption, fontSize, Math.max(120, content.width / 2), bold);
+  const entryWidth = (entry: { caption: string }) => symbolSize + captionGap + Math.max(...captionOf(entry).map((line) => estimateWidth(line, fontSize, bold)));
   const entryHeight = (entry: { caption: string }) => Math.max(symbolSize, captionOf(entry).length * lineHeight);
   const entries: SymbolEntryPlan[] = [];
   const paint = {
@@ -494,7 +496,7 @@ function planSymbolKey(content: DecorationBox, key: SymbolKeyDecorations, metric
   }
   const rowsHeight = rows.reduce((total, row) => total + Math.max(...row.map((item) => item.height)), 0) + rowGap * Math.max(0, rows.length - 1);
   const widest = Math.max(...rows.map((row) => row.reduce((total, item, index) => total + item.width + (index > 0 ? columnGap : 0), 0)));
-  let y = content.y + content.height + gap;
+  let y = content.y + content.height + gap + PADDING;
   for (const row of rows) {
     const height = Math.max(...row.map((item) => item.height));
     let x = content.x + PADDING;
