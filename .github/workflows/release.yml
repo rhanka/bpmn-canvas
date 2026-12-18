@@ -103,12 +103,22 @@ jobs:
         run: |
           set -euo pipefail
           name="$(node -p "require('./package.json').name")"
-          for attempt in 1 2 3 4 5 6; do
-            if npm view "${name}@${RELEASE_VERSION}" dist.integrity >/dev/null 2>&1; then break; fi
-            sleep 10
+          # The registry can take several minutes to serve a new version (0.4.1 and 0.5.0 took about 6).
+          visible=""
+          for attempt in $(seq 1 30); do
+            if npm view "${name}@${RELEASE_VERSION}" dist.integrity --prefer-online >/dev/null 2>&1; then visible=1; break; fi
+            echo "attempt ${attempt}: ${name}@${RELEASE_VERSION} not served yet, waiting 30 s"
+            sleep 30
           done
+          if [ -z "$visible" ]; then echo "::error::${name}@${RELEASE_VERSION} is still not served after 15 minutes"; exit 1; fi
           dir="$(mktemp -d)"
           cd "$dir"
           npm init -y >/dev/null
-          npm install "${name}@${RELEASE_VERSION}" --no-audit --no-fund
+          installed=""
+          for attempt in 1 2 3; do
+            if npm install "${name}@${RELEASE_VERSION}" --no-audit --no-fund --prefer-online; then installed=1; break; fi
+            echo "install attempt ${attempt} failed, waiting 30 s"
+            sleep 30
+          done
+          if [ -z "$installed" ]; then echo "::error::${name}@${RELEASE_VERSION} could not be installed"; exit 1; fi
           node --input-type=module -e "const m = await import('${name}'); console.log(Object.keys(m).sort().join(','));"
