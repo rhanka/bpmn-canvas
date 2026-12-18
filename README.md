@@ -257,8 +257,8 @@ labels are identical.
 
 ## Static render
 
-`renderDiagrams(xml, { profile?, minSize?, signal?, textRenderer? })` returns one SVG per diagram and a diagnostic
-for every diagram it did not return, including `filtered-small`. It needs a browser DOM.
+`renderDiagrams(xml, { profile?, minSize?, signal?, textRenderer?, decorations? })` returns one SVG per diagram and
+a diagnostic for every diagram it did not return, including `filtered-small`. It needs a browser DOM.
 
 ## Text size
 
@@ -289,6 +289,46 @@ renderDiagrams(xml, { profile: "look-annotated", textRenderer: { defaultStyle: {
   has no text size of its own, so the saved SVG is byte-identical to the one a canvas without the option draws.
   `setProfile` keeps the styles of the instance, and the tokens it is given derive the sizes of a canvas created
   without any.
+
+## Diagram decorations
+
+`decorations` adds three things to a drawing, all opt-in: a header above the diagram (a title, a title block of
+label/value rows, a banner), a symbol key below or beside the diagram, and a closed dashed frame for a plain text
+annotation in place of the bracket of the engine. It is accepted by `createBpmnCanvas` and by `renderDiagrams`.
+
+```ts
+const decorations = {
+  header: {
+    title: "Review of the sample flow",
+    banner: { text: "Draft for review" },
+    titleBlock: { width: 240, height: 84, fields: [{ label: "Reference", value: "A-1024" }] },
+    gap: 16,
+  },
+  symbolKey: { entries: [{ symbol: "task", caption: "Task" }, { symbol: "event", caption: "Event" }] },
+  note: { enabled: true, style: { dash: "6 4" } },
+};
+createBpmnCanvas(host, { xml, decorations });
+renderDiagrams(xml, { decorations: { ...decorations, symbolKey: { ...decorations.symbolKey, placement: "right" } } });
+```
+
+- `header.title` is the caller's text, or `{ fromDiagramName: true }` to draw the name the document stores for the
+  diagram. Without a title, a title block or a banner the header is not drawn. `header.banner.height` fixes the band,
+  `header.titleBlock.width`/`height` are the size of the cartouche, `header.gap` the space between header and diagram.
+- `symbolKey.entries` names one symbol (`task`, `subprocess`, `event`, `gateway`, `external`, `data`, `document`,
+  `application`, `lane`, `pool`, `note`) and its caption. `placement` is `below` (default) or `right`, `enabled: false`
+  draws none. The key is laid out in rows and wraps at the width of the diagram.
+- `note.enabled` draws a plain text annotation as a closed dashed frame with its text inside. An annotation that a
+  role of the injected policy claims keeps the drawing of that role.
+- Every part takes a `style`: `fill`, `stroke`, `strokeWidth`, `color`, `fontFamily`, `fontSize`, `fontWeight`; the
+  symbol key adds `symbolSize`, `columnGap`, `rowGap`, the note frame adds `dash` and `padding`. A field left out
+  follows the look tokens of the drawing, else a neutral default.
+- The decorations are drawn in the layer of the diagram, so the exported viewBox contains them and the fit of the
+  live canvas keeps them in view; nothing is drawn over a diagram element.
+- The configuration is a closed shape: an unknown field, a missing dimension or a text that is not a string is
+  refused with an error that names the field (`decorations.header.titleBlock.width must be …`), synchronously from
+  `createBpmnCanvas` and as a rejected promise from `renderDiagrams`.
+- Without the option nothing is drawn and no module is registered, so the drawing is byte-identical to the one of a
+  canvas created without decorations; `decorations: {}` draws nothing either.
 
 ## Testing a host with vitest
 

@@ -71,6 +71,9 @@ Every other row applies unchanged, including the `annotated-*` category names of
   `recolorTokens` are equivalent.
 - The published rule union type and the rule resolver export keep their 0.4 names (see the README API
   section). Each published rule maps to its policy category.
+- The `decorations` option (`header`, `symbolKey`, `note`) is new in 0.5 and opt-in: it draws nothing
+  unless a caller sets it, so a 0.3 or 0.4 consumer migrating to 0.5 changes no code and gets no new
+  markup.
 
 ## 6. Not shipped (never published)
 

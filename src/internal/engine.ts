@@ -6,7 +6,7 @@ import { ProfileContractError } from "../profile/canonical.js";
  * Lazy engine loading. Importing the package root never touches bpmn-js or the DOM;
  * the engine is loaded when a canvas or a render is actually created.
  */
-import type { BpmnCanvasConfig, ProfileDefinition } from "./contracts.js";
+import type { BpmnCanvasConfig, DiagramDecorations, ProfileDefinition } from "./contracts.js";
 import { isLookPrefix, lookClassesModule } from "./look-classes.js";
 import type { ResolvedTextStyles } from "./text-style.js";
 import type { AnnotatedTokens, ProfileId, ProfileOptions } from "../types.js";
@@ -112,8 +112,8 @@ export async function loadProfile(id: ProfileId, tokens?: Partial<AnnotatedToken
   return { id, renderer: selection.renderer, ...(selection.classPrefix ? { classPrefix: selection.classPrefix } : {}), modelerModules: selection.modelerModules.map((id: string) => registry[id]), viewerModules: selection.viewerModules.map((id: string) => registry[id]), paletteFloor: selection.paletteFloor, markerSelectors: selection.markerSelectors, ...(selection.tokens ? { tokens: selection.tokens } : {}), ...(selection.named ? { named: selection.named } : {}), ...(policy ? { businessPolicy: policy } : {}) };
 }
 
-export function profileConfig(instanceId: string, profile: ProfileDefinition, paletteColumns?: "auto" | 1 | 2, ioSetSelections?: Readonly<Record<string, string>>, text: ResolvedTextStyles = {}): BpmnCanvasConfig {
-  return { instanceId, ...(ioSetSelections ? { ioSetSelections } : {}), ...(profile.tokens ? { lookTokens: profile.tokens } : {}), ...(profile.named ? { namedTokens: profile.named } : {}), ...(profile.businessPolicy ? { businessPolicy: profile.businessPolicy } : {}), ...(profile.renderer ? { renderer: profile.renderer } : {}), ...(paletteColumns ? { paletteColumns } : {}), ...(text.titleFontSize === undefined ? {} : { titleFontSize: text.titleFontSize }), ...(text.textFontSize === undefined ? {} : { textFontSize: text.textFontSize }) };
+export function profileConfig(instanceId: string, profile: ProfileDefinition, paletteColumns?: "auto" | 1 | 2, ioSetSelections?: Readonly<Record<string, string>>, text: ResolvedTextStyles = {}, decorations?: DiagramDecorations): BpmnCanvasConfig {
+  return { instanceId, ...(ioSetSelections ? { ioSetSelections } : {}), ...(profile.tokens ? { lookTokens: profile.tokens } : {}), ...(profile.named ? { namedTokens: profile.named } : {}), ...(profile.businessPolicy ? { businessPolicy: profile.businessPolicy } : {}), ...(profile.renderer ? { renderer: profile.renderer } : {}), ...(paletteColumns ? { paletteColumns } : {}), ...(text.titleFontSize === undefined ? {} : { titleFontSize: text.titleFontSize }), ...(text.textFontSize === undefined ? {} : { textFontSize: text.textFontSize }), ...(decorations ? { decorations } : {}) };
 }
 
 /** Unique per canvas or render. Prefixes any id a profile or module creates. */

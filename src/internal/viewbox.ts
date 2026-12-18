@@ -7,6 +7,16 @@ export type Box = { x: number; y: number; width: number; height: number };
 export type Size = { width: number; height: number };
 export type ShapeLike = Box & { type: string };
 
+/** What the fit needs from an element of the registry: a box, or the waypoints of a connection. */
+export type DrawableLike = {
+  type: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  waypoints?: readonly { x: number; y: number }[];
+};
+
 /** Fit-all is used down to this scale. */
 export const MIN_FIT_SCALE = 0.6;
 /** Zoom used when the whole diagram would be smaller than MIN_FIT_SCALE. */
@@ -30,9 +40,25 @@ export function contentBounds(shapes: readonly ShapeLike[]): Box | null {
   return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
 }
 
-const CONTAINERS = new Set(["bpmn:Participant", "bpmn:Lane", "label"]);
+/**
+ * The boxes the fit works from: every element of the registry but the two the engine stores without geometry, a
+ * connection counting as one 1x1 box per waypoint. The decoration drawing measures the same boxes as the fit, so a
+ * header can never sit outside the viewport the fit computed.
+ */
+export function shapesOf(elements: Iterable<DrawableLike>): ShapeLike[] {
+  const shapes: ShapeLike[] = [];
+  for (const e of elements) {
+    if (e.type === "bpmn:Process" || e.type === "bpmn:Collaboration") continue;
+    if (typeof e.x === "number" && typeof e.y === "number" && typeof e.width === "number" && typeof e.height === "number") {
+      shapes.push({ x: e.x, y: e.y, width: e.width, height: e.height, type: e.type });
+    } else if (Array.isArray(e.waypoints)) {
+      for (const wp of e.waypoints) shapes.push({ x: wp.x, y: wp.y, width: 1, height: 1, type: e.type });
+    }
+  }
+  return shapes;
+}
 
-/** The start event, else the left-most flow element. */
+const CONTAINERS = new Set(["bpmn:Participant", "bpmn:Lane", "label"]);/** The start event, else the left-most flow element. */
 export function anchorShape(shapes: readonly ShapeLike[]): ShapeLike | null {
   const start = shapes.find((s) => s.type === "bpmn:StartEvent");
   if (start) return start;
@@ -45,14 +71,17 @@ export function anchorShape(shapes: readonly ShapeLike[]): ShapeLike | null {
  * `leftInset`: pixels covered on the left by the editor palette, kept free
  * so the pool/lane headers are never hidden under it.
  * `whole`: always fit the whole diagram (minimized canvas).
+ * `extra`: a box outside the drawing that must stay visible, the decorations.
  */
 export function initialView(
   shapes: readonly ShapeLike[],
   container: Size,
   leftInset = 0,
   whole = false,
+  extra?: Box | null,
 ): InitialView | null {
-  const bounds = contentBounds(shapes);
+  const content = contentBounds(shapes);
+  const bounds = content && extra ? contentBounds([{ ...content, type: "" }, { ...extra, type: "" }]) : content;
   const RIGHT_MARGIN = 48;
   const usable = container.width - leftInset - RIGHT_MARGIN;
   if (!bounds || usable <= 0 || container.height <= 0) return null;
