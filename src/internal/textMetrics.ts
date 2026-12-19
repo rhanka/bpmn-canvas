@@ -17,30 +17,99 @@ export function textWidth(text: string, size: number, bold = false, policy?: Bus
   return sum;
 }
 
-/** Greedy word wrap; a word wider than maxWidth is broken by characters. */
-export function wrapText(text: string, size: number, maxWidth: number, bold = false, policy?: BusinessPolicy): string[] {
+/**
+ * Greedy word wrap of `text` with any width function. Lines break only at white space and at explicit newlines,
+ * never inside a word: a word wider than `maxWidth` stays whole on its own line and overflows that width.
+ */
+export function wrapWords(text: string, maxWidth: number, width: (line: string) => number): string[] {
   const lines: string[] = [];
   for (const para of (text ?? "").split("\n")) {
     let cur = "";
-    for (let word of para.split(/\s+/).filter(Boolean)) {
+    for (const word of para.split(/\s+/).filter(Boolean)) {
       const cand = cur ? `${cur} ${word}` : word;
-      if (textWidth(cand, size, bold, policy) <= maxWidth) {
+      if (!cur || width(cand) <= maxWidth) {
         cur = cand;
         continue;
       }
-      if (cur) lines.push(cur);
-      cur = "";
-      while (textWidth(word, size, bold, policy) > maxWidth && word.length > 1) {
-        let cut = word.length;
-        while (cut > 1 && textWidth(word.slice(0, cut), size, bold, policy) > maxWidth) cut -= 1;
-        lines.push(word.slice(0, cut));
-        word = word.slice(cut);
-      }
+      lines.push(cur);
       cur = word;
     }
     lines.push(cur);
   }
   return lines.length ? lines : [""];
+}
+
+/** Greedy word wrap with the caller's metrics; a word wider than maxWidth stays whole (see `wrapWords`). */
+export function wrapText(text: string, size: number, maxWidth: number, bold = false, policy?: BusinessPolicy): string[] {
+  return wrapWords(text, maxWidth, line => textWidth(line, size, bold, policy));
+}
+
+/** Width of the box the drawing engine wraps an external label in, and its default label size (bpmn-js values). */
+export const EXTERNAL_LABEL_WIDTH = 90;
+export const EXTERNAL_LABEL_HEIGHT = 20;
+
+/** A label box in diagram coordinates. */
+export interface LabelBounds { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+
+/**
+ * The default external label bounds of a shape without a BPMNLabel, as the drawing engine places them: a
+ * 90 x 20 box centred under the shape.
+ */
+export function defaultExternalLabelBounds(shape: LabelBounds): LabelBounds {
+  const cx = shape.x + shape.width / 2;
+  const top = shape.y + shape.height;
+  return { x: cx - EXTERNAL_LABEL_WIDTH / 2, y: top, width: EXTERNAL_LABEL_WIDTH, height: EXTERNAL_LABEL_HEIGHT };
+}
+
+/**
+ * Fit an external label once, for geometry and painting alike. `bounds` is the BPMNLabel box when `stated`,
+ * otherwise the default box (`defaultExternalLabelBounds`).
+ *
+ * - The text wraps at white space only (`wrapWords`), at the width the drawing engine wraps it at: the label
+ *   width, at least 90.
+ * - A stated label keeps the number of lines its height holds (at least one, or the explicit lines of the text).
+ *   When the text needs more lines at that width, the width grows to the narrowest one that keeps the text within
+ *   those lines, instead of wrapping below the stated height. The height grows only when a break is still needed
+ *   (explicit newlines beyond the stated lines).
+ * - The default box wraps at 90 and is at least as wide as the longest word.
+ *
+ * The box is centred on the centre x of `bounds` and keeps its top, as the drawing engine places external labels:
+ * a label whose lines fit the stated height stays inside the stated box, clear of the flow the author kept it off.
+ */
+export function fitExternalLabel(text: string, bounds: LabelBounds, stated: boolean, width: (line: string) => number, lineHeight: number): {
+  lines: string[]; bounds: LabelBounds;
+} {
+  const start = Math.max(bounds.width, EXTERNAL_LABEL_WIDTH);
+  let lines = wrapWords(text, start, width);
+  if (stated) {
+    const paragraphs = (text ?? "").split("\n").length;
+    const room = Math.max(1, Math.floor(bounds.height / lineHeight + 1e-9), paragraphs);
+    if (lines.length > room) {
+      const candidates = new Set<number>();
+      for (const para of (text ?? "").split("\n")) {
+        const words = para.split(/\s+/).filter(Boolean);
+        for (let i = 0; i < words.length; i += 1) {
+          for (let j = i + 1; j <= words.length; j += 1) {
+            const w = width(words.slice(i, j).join(" "));
+            if (w > start) candidates.add(w);
+          }
+        }
+      }
+      for (const w of [...candidates].sort((a, b) => a - b)) {
+        const fitted = wrapWords(text, w, width);
+        if (fitted.length <= room) {
+          lines = fitted;
+          break;
+        }
+      }
+    }
+  }
+  const textW = Math.max(0, ...lines.map(width));
+  const cx = bounds.x + bounds.width / 2;
+  return {
+    lines,
+    bounds: { x: Math.round(cx - textW / 2), y: bounds.y, width: Math.ceil(textW), height: Math.ceil(lines.length * lineHeight) },
+  };
 }
 
 /** Fit the display text once, using the same metrics for geometry and painting. */

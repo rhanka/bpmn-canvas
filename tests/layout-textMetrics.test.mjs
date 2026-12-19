@@ -32,14 +32,13 @@ test("spot widths and fallbacks", () => {
   assert.equal(textWidth("", 10), 0);
 });
 
-test("wrapText wraps greedily and breaks over-long words", () => {
+test("wrapText wraps greedily and keeps over-long words whole (0.5.1)", () => {
   assert.deepEqual(wrapText("", 12, 100), [""]);
   assert.deepEqual(wrapText("one two", 12, 500), ["one two"]);
   const lines = wrapText("alpha beta gamma delta", 12, 60);
   assert.ok(lines.length > 1);
   for (const l of lines) assert.ok(textWidth(l, 12) <= 60);
-  const broken = wrapText("Supercalifragilisticexpialidocious", 12, 50);
-  assert.ok(broken.length > 1);
-  assert.equal(broken.join(""), "Supercalifragilisticexpialidocious");
+  // 0.5.0 cut this word by characters; it now stays whole and overflows the width.
+  assert.deepEqual(wrapText("Supercalifragilisticexpialidocious", 12, 50), ["Supercalifragilisticexpialidocious"]);
   assert.deepEqual(wrapText("a\nb", 12, 500), ["a", "b"]);
 });

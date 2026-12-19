@@ -19,10 +19,10 @@ import { rolesOf } from "./fixtures/x24-externalization/expectations/derive/arit
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const ROOT = "tests/fixtures/x24-externalization/expectations";
-const SEAL_SHA256 = "4ab976c52c476796b872a659925825a04dbcd6a962f0c814e3b89e1cf3889792";
-const PREVIOUS_SEAL_SHA256 = "0fabab755365beaee76460180a2cdbc812a25aa3ce1029125cc67da2de04a1fb";
-/** First seal, single seal fix round, integration micro-reseal, Unicode literal restoration, P-006 allowance, I1 relocation, final spec pass, stage B2 micro-reseal, stage B2 step 6 rebind, stage B2 step 9 README correction, stage B2 phase 2 integration: seal.json#/previousSeals in order, without the merged vendor-py entry. */
-const SEAL_CHAIN = ["d432a1d5cb3a727debc7d51dffa2fd1446a30d64a5c97d645108dd1b58777ff5", "0b17ff222da3332f06e622dc787cbe9c42d9c4050a53a58a27e1b7156dfb1d8c", "e47a3328828d3d6a77370a83d8704657a00301136b83261e7cb9ebf11dbf225f", "c3e99dc5e8544a6de0e04423516fcd28fcd7d16ac004ef010e526ccb4af0898b", "682ac140cef29f74c0092a8f6b1e64f77e8959b1b1f003dce893da7b56cfe746", "7f15b3512dd4ccd7b9e355f0b834a65adbdba654f2c52996011b84e741cb27ac", "74745d66d8f49a27d4eb87ef7cf04bef0b0855959e8339bcc0119f01106f6974", "85a68b7a54125f8e57d19bfcb76c685acca8abd328fd10d94eb0172f7ced597c", "32c2370fdc929f6daa58ea8e4a5caf180cc7b56d64970b28e5f432222abf8518", "f457b5b2ff471c0357a5178156ab45d351207087d9e649d53ee996cec9e1dfa1", PREVIOUS_SEAL_SHA256];
+const SEAL_SHA256 = "2104c3ca132257c687089660af0e43f2270124f212eba316403f8287d4eb5bb4";
+const PREVIOUS_SEAL_SHA256 = "4ab976c52c476796b872a659925825a04dbcd6a962f0c814e3b89e1cf3889792";
+/** First seal, single seal fix round, integration micro-reseal, Unicode literal restoration, P-006 allowance, I1 relocation, final spec pass, stage B2 micro-reseal, stage B2 step 6 rebind, stage B2 step 9 README correction, stage B2 phase 2 integration, built-in look reseal: seal.json#/previousSeals in order, without the merged vendor-py entry. */
+const SEAL_CHAIN = ["d432a1d5cb3a727debc7d51dffa2fd1446a30d64a5c97d645108dd1b58777ff5", "0b17ff222da3332f06e622dc787cbe9c42d9c4050a53a58a27e1b7156dfb1d8c", "e47a3328828d3d6a77370a83d8704657a00301136b83261e7cb9ebf11dbf225f", "c3e99dc5e8544a6de0e04423516fcd28fcd7d16ac004ef010e526ccb4af0898b", "682ac140cef29f74c0092a8f6b1e64f77e8959b1b1f003dce893da7b56cfe746", "7f15b3512dd4ccd7b9e355f0b834a65adbdba654f2c52996011b84e741cb27ac", "74745d66d8f49a27d4eb87ef7cf04bef0b0855959e8339bcc0119f01106f6974", "85a68b7a54125f8e57d19bfcb76c685acca8abd328fd10d94eb0172f7ced597c", "32c2370fdc929f6daa58ea8e4a5caf180cc7b56d64970b28e5f432222abf8518", "f457b5b2ff471c0357a5178156ab45d351207087d9e649d53ee996cec9e1dfa1", "0fabab755365beaee76460180a2cdbc812a25aa3ce1029125cc67da2de04a1fb", PREVIOUS_SEAL_SHA256];
 const DESIGN_SHA256 = "48139f5fd5bd789eacbf271081a95432c54d8361b1e52404e3443a25fa65782f";
 const BASE_COMMIT = "05f737885bd44fddea84bf1b4d55ae5428704855";
 const GROUPS = { L: 6, S: 28, A: 29, R: 10, X: 31, P: 7 };
@@ -38,6 +38,7 @@ const STEP6_RECEIPT = "docs/design/receipts/block-b2-x24-step6-rebind.json";
 const STEP9_RECEIPT = "docs/design/receipts/block-b2-x24-step9-readme-fix.json";
 const VENDORPY_RECEIPT = "docs/design/receipts/block-b-vendor-py-x24-rebind.json";
 const P2_RECEIPT = "docs/design/receipts/block-b2-p2-x24-integration.json";
+const LABEL_WRAP_RECEIPT = "docs/design/receipts/block-b2-x24-label-wrap-reseal.json";
 const HEX64 = /^[0-9a-f]{64}$/;
 
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -523,7 +524,7 @@ test("x24 seal: the ledger has one row per occurrence, consistent with its rules
 });
 
 // ------------------------------------------------------------------ literal-free seal (BLOCKER 1)
-const hygieneScope = () => [...sealed.map((e) => e.repoPath), SEAL_TEST, HISTORY_GUARD_RECEIPT, UNICODE_RECEIPT, ALLOWANCE_RECEIPT, RELOCATION_RECEIPT, FINAL_SPEC_RECEIPT, RECEIPT, STEP6_RECEIPT, STEP9_RECEIPT, VENDORPY_RECEIPT, P2_RECEIPT];
+const hygieneScope = () => [...sealed.map((e) => e.repoPath), SEAL_TEST, HISTORY_GUARD_RECEIPT, UNICODE_RECEIPT, ALLOWANCE_RECEIPT, RELOCATION_RECEIPT, FINAL_SPEC_RECEIPT, RECEIPT, STEP6_RECEIPT, STEP9_RECEIPT, VENDORPY_RECEIPT, P2_RECEIPT, LABEL_WRAP_RECEIPT];
 /** Every hygiene hit of one file (rules R1 to R3 of probe-expectations.json#/sealHygiene). */
 function fileHits(path, text, set) {
   const hits = scanText(path, text, lexicon, { relaxed: true }).occurrences.map((o) => ({ at: `R1 ${o.form}`, line: o.line, column: o.column, entry: o.entry, literal: o.literal, form: o.form }));
@@ -1069,8 +1070,9 @@ test("x24 seal: the reseal receipts chain the seals and record every changed fil
   // earlier ones: the Unicode receipt pins the history-guard receipt, the P-006 allowance receipt pins both, the
   // I1 relocation receipt pins the three, the final spec rebind receipt pins the four, the stage B2 micro-reseal
   // receipt pins the five, the stage B2 step 6 rebind receipt pins the six, the stage B2 step 9 README
-  // correction receipt pins the seven and the stage B2 phase 2 integration receipt pins the eight B2-line
-  // receipts and the vendor-py receipt.
+  // correction receipt pins the seven, the stage B2 phase 2 integration receipt pins the eight B2-line
+  // receipts and the vendor-py receipt, and the 0.5.1 label word-wrap reseal receipt pins those nine and the
+  // stage B2 phase 2 integration receipt.
   const guard = json(HISTORY_GUARD_RECEIPT);
   const unicode = json(UNICODE_RECEIPT);
   const allowance = json(ALLOWANCE_RECEIPT);
@@ -1081,6 +1083,7 @@ test("x24 seal: the reseal receipts chain the seals and record every changed fil
   const step9 = json(STEP9_RECEIPT);
   const vendorpy = json(VENDORPY_RECEIPT);
   const p2 = json(P2_RECEIPT);
+  const labelWrap = json(LABEL_WRAP_RECEIPT);
   const guardPin = { receipt: HISTORY_GUARD_RECEIPT, ...pinOf(HISTORY_GUARD_RECEIPT), seal: SEAL_CHAIN[2], previousSeal: SEAL_CHAIN[1] };
   const unicodePin = { receipt: UNICODE_RECEIPT, ...pinOf(UNICODE_RECEIPT), seal: SEAL_CHAIN[3], previousSeal: SEAL_CHAIN[2] };
   const allowancePin = { receipt: ALLOWANCE_RECEIPT, ...pinOf(ALLOWANCE_RECEIPT), seal: SEAL_CHAIN[4], previousSeal: SEAL_CHAIN[3] };
@@ -1090,6 +1093,7 @@ test("x24 seal: the reseal receipts chain the seals and record every changed fil
   const step6Pin = { receipt: STEP6_RECEIPT, ...pinOf(STEP6_RECEIPT), seal: SEAL_CHAIN[8], previousSeal: SEAL_CHAIN[7] };
   const step9Pin = { receipt: STEP9_RECEIPT, ...pinOf(STEP9_RECEIPT), seal: SEAL_CHAIN[9], previousSeal: SEAL_CHAIN[8] };
   const vendorpyPin = { receipt: VENDORPY_RECEIPT, ...pinOf(VENDORPY_RECEIPT), seal: vendorpy.newSeal.sha256, previousSeal: vendorpy.previousSeal.sha256 };
+  const p2Pin = { receipt: P2_RECEIPT, ...pinOf(P2_RECEIPT), seal: SEAL_CHAIN[11], previousSeal: SEAL_CHAIN[9] };
   assert.equal(guard.format, "block-b-x24-history-guard/1");
   assert.equal(guard.previousSeal.sha256, SEAL_CHAIN[1]);
   assert.equal(guard.newSeal.sha256, SEAL_CHAIN[2]);
@@ -1128,8 +1132,12 @@ test("x24 seal: the reseal receipts chain the seals and record every changed fil
   assert.deepEqual(p2.history, [guardPin, unicodePin, allowancePin, relocationPin, finalSpecPin, microPin, step6Pin, step9Pin, vendorpyPin]);
   assert.deepEqual(p2.previousSeal, step9.newSeal);
   assert.deepEqual(p2.mergedSeal, { receipt: VENDORPY_RECEIPT, ...vendorpy.newSeal });
-  assert.deepEqual(p2.newSeal, { path: `${ROOT}/seal.json`, bytes: sealBytes.length, sha256: SEAL_SHA256 });
-  const rounds = [unicode, allowance, relocation, finalSpec, receipt, step6, step9, p2];
+  assert.deepEqual(p2.newSeal, { path: `${ROOT}/seal.json`, bytes: 38127, sha256: SEAL_CHAIN[11] });
+  assert.equal(labelWrap.format, "block-b2-x24-label-wrap-reseal/1");
+  assert.deepEqual(labelWrap.history, [guardPin, unicodePin, allowancePin, relocationPin, finalSpecPin, microPin, step6Pin, step9Pin, vendorpyPin, p2Pin]);
+  assert.deepEqual(labelWrap.previousSeal, p2.newSeal);
+  assert.deepEqual(labelWrap.newSeal, { path: `${ROOT}/seal.json`, bytes: sealBytes.length, sha256: SEAL_SHA256 });
+  const rounds = [unicode, allowance, relocation, finalSpec, receipt, step6, step9, p2, labelWrap];
   for (const r of [guard, ...rounds]) {
     for (const list of [r.supersedesFiles, r.addedFiles]) assert.deepEqual(list.map((f) => f.path), [...list.map((f) => f.path)].sort(), "sorted file lists");
     const paths = [...r.supersedesFiles, ...r.addedFiles].map((f) => f.path);
@@ -1181,7 +1189,7 @@ test("x24 seal: the reseal receipts chain the seals and record every changed fil
   }
   verifyR36(successor, pins, presentation);
   for (const e of sealed) assert.ok(pins.has(e.repoPath), `${e.repoPath} sealed before or added`);
-  assert.deepEqual(p2.previousSealFiles.map((f) => f.path), sealed.map((e) => e.repoPath), "the last round pins every file of its previous seal");
+  assert.deepEqual(labelWrap.previousSealFiles.map((f) => f.path), sealed.map((e) => e.repoPath), "the last round pins every file of its previous seal");
   // Every recorded value change is the value at its pointer after its round: the current value, or the old value of
   // a later round that records the same pointer.
   rounds.forEach((r, k) => {

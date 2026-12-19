@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Definitions_Labels" targetNamespace="http://example.org/bpmn/labels">
+  <bpmn:process id="Process_Labels" isExecutable="false">
+    <bpmn:startEvent id="Start" name="Order received">
+      <bpmn:outgoing>Flow_Start</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:exclusiveGateway id="Gateway_Split" name="Is the stock available?">
+      <bpmn:incoming>Flow_Start</bpmn:incoming>
+      <bpmn:outgoing>Flow_Web</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Mail</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:task id="Task_Web" name="Confirm online">
+      <bpmn:incoming>Flow_Web</bpmn:incoming>
+      <bpmn:outgoing>Flow_Web_Done</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:task id="Task_Mail" name="Confirm by letter">
+      <bpmn:incoming>Flow_Mail</bpmn:incoming>
+      <bpmn:outgoing>Flow_Mail_Done</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:exclusiveGateway id="Gateway_Merge" name="Merge">
+      <bpmn:incoming>Flow_Web_Done</bpmn:incoming>
+      <bpmn:incoming>Flow_Mail_Done</bpmn:incoming>
+      <bpmn:outgoing>Flow_End</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="End" name="Order confirmed">
+      <bpmn:incoming>Flow_End</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_Start" sourceRef="Start" targetRef="Gateway_Split" />
+    <bpmn:sequenceFlow id="Flow_Web" name="via web.shop" sourceRef="Gateway_Split" targetRef="Task_Web" />
+    <bpmn:sequenceFlow id="Flow_Mail" name="via mail" sourceRef="Gateway_Split" targetRef="Task_Mail" />
+    <bpmn:sequenceFlow id="Flow_Web_Done" sourceRef="Task_Web" targetRef="Gateway_Merge" />
+    <bpmn:sequenceFlow id="Flow_Mail_Done" sourceRef="Task_Mail" targetRef="Gateway_Merge" />
+    <bpmn:sequenceFlow id="Flow_End" sourceRef="Gateway_Merge" targetRef="End" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_Labels">
+    <bpmndi:BPMNPlane id="BPMNPlane_Labels" bpmnElement="Process_Labels">
+      <bpmndi:BPMNShape id="Start_di" bpmnElement="Start">
+        <dc:Bounds x="152" y="182" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="131" y="225" width="78" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_Split_di" bpmnElement="Gateway_Split" isMarkerVisible="true">
+        <dc:Bounds x="245" y="175" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="210" y="138" width="120" height="30" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Web_di" bpmnElement="Task_Web">
+        <dc:Bounds x="420" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Mail_di" bpmnElement="Task_Mail">
+        <dc:Bounds x="420" y="240" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_Merge_di" bpmnElement="Gateway_Merge" isMarkerVisible="true">
+        <dc:Bounds x="615" y="175" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_di" bpmnElement="End">
+        <dc:Bounds x="752" y="182" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="730" y="225" width="80" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_Start_di" bpmnElement="Flow_Start">
+        <di:waypoint x="188" y="200" />
+        <di:waypoint x="245" y="200" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Web_di" bpmnElement="Flow_Web">
+        <di:waypoint x="270" y="175" />
+        <di:waypoint x="270" y="120" />
+        <di:waypoint x="420" y="120" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="297" y="102" width="96" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Mail_di" bpmnElement="Flow_Mail">
+        <di:waypoint x="270" y="225" />
+        <di:waypoint x="270" y="280" />
+        <di:waypoint x="420" y="280" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="313" y="262" width="64" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Web_Done_di" bpmnElement="Flow_Web_Done">
+        <di:waypoint x="520" y="120" />
+        <di:waypoint x="640" y="120" />
+        <di:waypoint x="640" y="175" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Mail_Done_di" bpmnElement="Flow_Mail_Done">
+        <di:waypoint x="520" y="280" />
+        <di:waypoint x="640" y="280" />
+        <di:waypoint x="640" y="225" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_End_di" bpmnElement="Flow_End">
+        <di:waypoint x="665" y="200" />
+        <di:waypoint x="752" y="200" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

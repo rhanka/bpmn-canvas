@@ -1,6 +1,6 @@
 import { ProfileContractError } from "../../profile/canonical.js";
 import { applicationHost, applicationPresentation, displayCase, groupsApplicationBadges, metadataEntry, metadataValue, relationPaints, roleLabel, type BusinessPolicy } from "../../internal/business-policy.js";
-import { measureApplication } from "../../internal/textMetrics.js";
+import { fitExternalLabel, measureApplication, textWidth, wrapWords } from "../../internal/textMetrics.js";
 import { attachedAnnotations, badgeBoxes, layoutPolicy } from "../../internal/legacy-policy.js";
 // `annotated` renderer for bpmn-js. Display only: the BPMN XML is never written by it.
 // Adapted from an internal implementation of a draw.io-reference look.
@@ -17,6 +17,7 @@ import { attachedAnnotations, badgeBoxes, layoutPolicy } from "../../internal/le
 import BaseRenderer from "diagram-js/lib/draw/BaseRenderer.js";
 import CommandInterceptor from "diagram-js/lib/command/CommandInterceptor.js";
 import { getDi, is } from "bpmn-js/lib/util/ModelUtil.js";
+import { getExternalLabelBounds } from "bpmn-js/lib/util/LabelUtil.js";
 import { isExpanded, isHorizontal } from "bpmn-js/lib/util/DiUtil.js";
 import { getFillColor, getLabelColor, getStrokeColor } from "bpmn-js/lib/draw/BpmnRenderUtil.js";
 import { append as svgAppend, attr as svgAttr, classes as svgClasses, create as svgCreate, selectAll as svgSelectAll } from "tiny-svg";
@@ -130,6 +131,7 @@ export class AnnotatedRenderer extends BaseRenderer {
   private readonly tokens: AnnotatedTokens;
 
   private readonly businessPolicy: BusinessPolicy | undefined;
+  private importing = false;
   constructor(eventBus: Any, textRenderer: Any, canvas: Any, config: BpmnCanvasConfig | undefined, bpmnRenderer: Any) {
     super(eventBus, RENDER_PRIORITY);
     this.businessPolicy = config?.businessPolicy;
@@ -138,6 +140,59 @@ export class AnnotatedRenderer extends BaseRenderer {
     this.canvas = canvas;
     this.instanceId = config?.instanceId ?? `annotated-${Math.random().toString(36).slice(2, 8)}`;
     this.tokens = config?.lookTokens ?? (() => { throw new ProfileContractError("profile-resource-missing"); })();
+    // The engine sizes an external label at import with its own style. A label the look draws in another weight or
+    // case is refitted before it is drawn, so its box and its painted lines come from one measure.
+    eventBus.on("import.render.start", () => { this.importing = true; });
+    eventBus.on("import.render.complete", () => { this.importing = false; });
+    eventBus.on("shape.add", 1500, (event: Any) => { if (this.importing) this.fitLabel(event.element); });
+  }
+
+  /** Text, weight and kind of an external label the look draws itself; undefined when the engine draws it. */
+  private configuredLabel(shape: Any): { text: string; weight: number | undefined; metrics: boolean } | undefined {
+    const t = this.tokens;
+    const source = shape.labelTarget?.source?.businessObject;
+    const branch = shape.businessObject?.$type === "bpmn:SequenceFlow" && source?.$instanceOf?.("bpmn:Gateway");
+    const gateway = shape.businessObject?.$instanceOf?.("bpmn:Gateway");
+    const weight = branch ? t.branchLabelWeight : gateway ? t.gatewayLabelWeight : undefined;
+    if (weight === undefined && !(branch && (t.branchLabelCase !== undefined || t.branchLabelText !== undefined))) return undefined;
+    const casing = branch ? t.branchLabelCase : undefined;
+    // Only a weight or a case changes the measure; a colour alone keeps the box of the engine.
+    return { text: displayCase(shape.businessObject.name ?? "", casing), weight, metrics: weight !== undefined || casing !== undefined };
+  }
+
+  /** Style, width function and line height of an external label in `weight`: the policy metrics when it has them. */
+  private labelMetrics(weight: number | undefined): { style: Record<string, unknown>; width: (line: string) => number; lineHeight: number } {
+    const external = this.textRenderer.getExternalStyle();
+    const style = { ...external, ...(weight === undefined ? {} : { fontWeight: weight }) };
+    const size = parseInt(String(style.fontSize), 10);
+    const lineHeight = Number(style.lineHeight ?? 1.2) * size;
+    const policy = this.businessPolicy;
+    const bold = weight !== undefined ? weight >= 600 : /^(bold|bolder|[6-9]00)$/.test(String(style.fontWeight));
+    const width = policy?.metrics
+      ? (line: string) => textWidth(line, size, bold, policy)
+      : (line: string) => this.textRenderer.getDimensions(line, { box: { width: 1e6, height: 1e6 }, style }).width as number;
+    return { style, width, lineHeight };
+  }
+
+  /** Refit the box of a configured external label at import (see `fitExternalLabel`). Display only: DI is not written. */
+  private fitLabel(label: Any): void {
+    if (label?.type !== "label" || !label.labelTarget || !label.businessObject) return;
+    const configured = this.configuredLabel(label);
+    if (!configured?.metrics || !configured.text) return;
+    let di: Any;
+    try {
+      di = getDi(label.labelTarget);
+    } catch {
+      return;
+    }
+    if (!di) return;
+    const stated = di.label?.bounds;
+    const bounds = stated
+      ? { x: stated.x, y: stated.y, width: stated.width, height: stated.height }
+      : getExternalLabelBounds(di, label.labelTarget);
+    const { width, lineHeight } = this.labelMetrics(configured.weight);
+    const fitted = fitExternalLabel(configured.text, bounds, Boolean(stated), width, lineHeight).bounds;
+    Object.assign(label, { x: fitted.x, y: fitted.y, width: fitted.width, height: fitted.height });
   }
 
   private get arrowId(): string {
@@ -248,14 +303,18 @@ export class AnnotatedRenderer extends BaseRenderer {
     const t = this.tokens;
     const source = shape.labelTarget?.source?.businessObject;
     const branch = shape.businessObject?.$type === "bpmn:SequenceFlow" && source?.$instanceOf?.("bpmn:Gateway");
-    const gateway = shape.businessObject?.$instanceOf?.("bpmn:Gateway");
-    const weight = branch ? t.branchLabelWeight : gateway ? t.gatewayLabelWeight : undefined;
-    if (weight !== undefined || (branch && (t.branchLabelCase !== undefined || t.branchLabelText !== undefined))) {
+    const configured = this.configuredLabel(shape);
+    if (configured) {
       const fill = userTinted ? getLabelColor(shape) : (branch ? t.branchLabelText : undefined) ?? t.labelText;
-      const text = this.textRenderer.createText(displayCase(shape.businessObject.name ?? "", branch ? t.branchLabelCase : undefined), {
-        box: { width: shape.width, height: shape.height },
-        style: { ...this.textRenderer.getExternalStyle(), fill, ...(weight === undefined ? {} : { fontWeight: weight }) },
-      });
+      const { style: external, width } = this.labelMetrics(configured.weight);
+      const style = { ...external, fill };
+      // Lines break at spaces only, with the measure that sized the box; a word wider than the box stays whole and
+      // the text stays centred on the box.
+      const lines = wrapWords(configured.text, shape.width, width);
+      const painted = Math.max(shape.width, ...lines.map(line => Math.ceil(Math.max(width(line),
+        this.textRenderer.getDimensions(line, { box: { width: 1e6, height: 1e6 }, style }).width as number))));
+      const text = this.textRenderer.createText(lines.join("\n"), { box: { width: painted, height: shape.height }, style });
+      if (painted > shape.width) svgAttr(text, { transform: `translate(${(shape.width - painted) / 2} 0)` });
       svgAttr(text, { fill });
       svgClasses(text).add("djs-label");
       svgAppend(parentGfx, text);

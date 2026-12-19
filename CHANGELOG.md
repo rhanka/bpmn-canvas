@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.1 (unreleased)
+
+- Fixed: text no longer breaks inside a word. `wrapText` and every text fit built on it (layout label boxes,
+  application boxes, document heights) break lines at spaces and explicit newlines only; a word wider than the
+  width stays whole on its own line. In the annotated look, an external label drawn in the gateway or branch
+  weight or case of the look tokens is measured in that weight and case: its box is widened around the
+  BPMNLabel centre, with the same top, instead of wrapping into lines below the stated height, and the height
+  grows only when a break at spaces is still needed. A label without BPMNLabel is at least as wide as its
+  longest word. The static render, the live canvas, the layout and the formatted (`drawio`) export share these
+  lines and boxes; the stored BPMNLabel bounds are not rewritten. Labels the look does not restyle keep their
+  output.
+
 ## 0.5.0
 
 - Added: the `decorations` option of `createBpmnCanvas` and `renderDiagrams`, an opt-in set of diagram
