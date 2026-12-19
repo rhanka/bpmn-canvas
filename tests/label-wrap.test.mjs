@@ -36,6 +36,8 @@ const DI = {
 };
 const MERGE = { x: 615, y: 175, width: 50, height: 50 };
 const centre = b => b.x + b.width / 2;
+// A one-line BPMNLabel 100 px wide: narrower than "Is the stock available?" in both weights.
+const narrow100Xml = xml.replace('<dc:Bounds x="210" y="138" width="120" height="30" />', '<dc:Bounds x="220" y="150" width="100" height="14" />');
 
 test("wrapText keeps a single word wider than the width whole", () => {
   assert.deepEqual(wrapText("Supercalifragilistic", SIZE, 20, false, reference), ["Supercalifragilistic"]);
@@ -165,7 +167,7 @@ test("label wrap on the fixture: static render and canvas share lines and widene
   });
 });
 
-test("label wrap variants: engine weight, colour only, hyphens and a failed import", { timeout: 180000 }, async (t) => {
+test("label wrap variants: engine weight, colour only, hyphens and a failed import", { timeout: 240000 }, async (t) => {
   const plainPolicy = withTokens({ fontFamily: "Arial" });
   const hyphenXml = xml.replace('name="Merge"', 'name="Supercalifragilistic-expialidocious"').replace('name="via web.shop"', 'name="via web-shop"');
   const colourXml = xml.replace('name="via mail"', 'name="via-a-very-long-hyphenated-branch"');
@@ -173,6 +175,11 @@ test("label wrap variants: engine weight, colour only, hyphens and a failed impo
   // A one-line BPMNLabel narrower than the text: the engine wraps it at 90 px, a refit would widen it instead.
   const narrowXml = xml.replace('<dc:Bounds x="210" y="138" width="120" height="30" />', '<dc:Bounds x="220" y="150" width="60" height="14" />');
   const regularPolicy = withTokens({ fontFamily: "Arial", gatewayLabelWeight: 400, branchLabelWeight: 400 });
+  // Words the engine breaks: a hyphenated word wider than 90 px, a hyphen in a short label, and a word wider than
+  // its box without a hyphen (the engine cuts it).
+  const wordsXml = xml.replace('name="Merge"', 'name="Supercalifragilistic-expialidocious"').replace('name="via web.shop"', 'name="via web-shop"')
+    .replace('name="via mail"', 'name="viasupercalifragilisticexpialidocious"');
+  const mediumPolicy = withTokens({ fontFamily: "Arial", gatewayLabelWeight: 500 });
   const variants = {
     plain: { policy: plainPolicy },
     regular: { policy: regularPolicy },
@@ -183,6 +190,11 @@ test("label wrap variants: engine weight, colour only, hyphens and a failed impo
     colourHyphen: { policy: colourPolicy, xml: colourXml },
     plainHyphen: { policy: plainPolicy, xml: colourXml },
     failed: { failImport: true },
+    failedDefinitions: { failDefinitions: true },
+    plainWords: { policy: plainPolicy, xml: wordsXml },
+    regularWords: { policy: regularPolicy, xml: wordsXml },
+    colourWords: { policy: colourPolicy, xml: wordsXml },
+    mediumNarrow: { policy: mediumPolicy, xml: narrow100Xml },
   };
   const { result } = await runInBrowser(fileURLToPath(new URL("./browser/page-label-wrap.mjs", import.meta.url)), "label-wrap-variants",
     page => page.evaluate(async (all) => {
@@ -192,15 +204,36 @@ test("label wrap variants: engine weight, colour only, hyphens and a failed impo
     }, variants), { policy, profile });
   const ids = ["Start_label", "Gateway_Split_label", "Flow_Web_label", "Flow_Mail_label", "Gateway_Merge_label", "End_label"];
   const layout = (run, list = ids) => Object.fromEntries(list.map(id => [id, { lines: run.rendered[id]?.lines, at: run.rendered[id]?.at, box: run.boxes[id] }]));
-  await t.test("the engine weight in the stored case behaves as an unstyled label", () => {
-    assert.deepEqual(layout(result.regular), layout(result.plain));
-    assert.equal(result.regular.rendered.Gateway_Merge_label.weight, "400");
-    assert.ok(result.plainNarrow.rendered.Gateway_Split_label.lines.length >= 2);
-    assert.deepEqual(layout(result.regularNarrow), layout(result.plainNarrow));
+  const branches = ["Flow_Web_label", "Flow_Mail_label"];
+  // The engine breaks each of these words: the parity checks below compare broken lines, not only clean ones.
+  await t.test("the engine breaks the hyphenated and over-long words of the unstyled run", () => {
+    assert.ok(result.plainWords.rendered.Gateway_Merge_label.lines.length >= 2, JSON.stringify(result.plainWords.rendered.Gateway_Merge_label));
+    assert.ok(result.plainWords.rendered.Flow_Mail_label.lines.length >= 2, JSON.stringify(result.plainWords.rendered.Flow_Mail_label));
+    assert.ok(result.plainHyphen.rendered.Flow_Mail_label.lines.length >= 2, JSON.stringify(result.plainHyphen.rendered.Flow_Mail_label));
   });
-  await t.test("a colour-only branch token keeps the engine lines and boxes", () => {
+  await t.test("the engine weight in the stored case is an unstyled label: the upstream renderer draws it", () => {
+    for (const [regular, plain] of [["regular", "plain"], ["regularNarrow", "plainNarrow"], ["regularWords", "plainWords"]]) {
+      assert.deepEqual(result[regular].rendered, result[plain].rendered, regular);
+      assert.deepEqual(result[regular].boxes, result[plain].boxes, regular);
+      assert.deepEqual(result[regular].editor, result[regular].rendered, regular);
+    }
+    assert.ok(result.plainNarrow.rendered.Gateway_Split_label.lines.length >= 2);
+  });
+  await t.test("a colour-only branch token keeps the engine lines and boxes, broken words included", () => {
     assert.deepEqual(layout(result.colour), layout(result.plain));
     assert.deepEqual(result.colour.editor, result.colour.rendered);
+    assert.deepEqual(layout(result.colourWords), layout(result.plainWords));
+    assert.deepEqual(layout(result.colourHyphen), layout(result.plainHyphen));
+    for (const run of [result.colour, result.colourWords, result.colourHyphen]) {
+      for (const id of branches) assert.equal(run.fills[id], "rgb(18, 52, 86)", id);
+      assert.deepEqual(run.editor, run.rendered);
+    }
+  });
+  await t.test("a gateway weight between regular and bold refits with the regular measure, as the export", () => {
+    const text = "Is the stock available?";
+    assert.ok(regular(text) > 100);
+    assert.equal(result.mediumNarrow.boxes.Gateway_Split_label.width, Math.ceil(regular(text)));
+    assert.deepEqual(result.mediumNarrow.rendered.Gateway_Split_label.lines, [text]);
   });
   await t.test("a restyled label is never broken at a hyphen", () => {
     const word = "Supercalifragilistic-expialidocious";
@@ -211,14 +244,11 @@ test("label wrap variants: engine weight, colour only, hyphens and a failed impo
     assert.equal(merge.width, Math.ceil(bold(word)));
     assert.ok(Math.abs(centre(merge) - centre(MERGE)) <= 0.5, JSON.stringify(merge));
   });
-  await t.test("a colour-only branch label wider than its engine box stays whole, in the engine box", () => {
-    assert.deepEqual(result.colourHyphen.rendered.Flow_Mail_label.lines, ["via-a-very-long-hyphenated-branch"]);
-    assert.deepEqual(result.colourHyphen.editor, result.colourHyphen.rendered);
-    assert.deepEqual(result.colourHyphen.boxes.Flow_Mail_label, result.plainHyphen.boxes.Flow_Mail_label);
-  });
-  await t.test("a failed render closes the import window", () => {
-    assert.ok(result.failed.importWindow.failure, "the import must fail");
-    assert.equal(result.failed.importWindow.importing, false);
+  await t.test("a failed render closes the import window, through importXML and importDefinitions", () => {
+    for (const run of [result.failed, result.failedDefinitions]) {
+      assert.match(run.importWindow.failure ?? "", /no diagram to display/);
+      assert.equal(run.importWindow.importing, false);
+    }
   });
 });
 
@@ -260,11 +290,44 @@ test("label wrap on the fixture: the formatted export widens only a gateway BPMN
   assert.ok(bold("Is the stock available?") <= 120);
   assert.deepEqual(widths(await exported(policy)), plain);
   assert.deepEqual(widths(await exported(withTokens({ gatewayLabelWeight: 400 }))), plain);
-  // A one-line BPMNLabel narrower than the bold text is widened to it.
-  const narrow = xml.replace('<dc:Bounds x="210" y="138" width="120" height="30" />', '<dc:Bounds x="220" y="150" width="100" height="14" />');
+  // A one-line BPMNLabel narrower than the text is widened to it, in the weight the drawing measures.
+  const narrow = narrow100Xml;
+  const text = "Is the stock available?";
   assert.notEqual(narrow, xml);
-  assert.deepEqual(widths(await exported(withTokens({}), narrow)), { ...plain, "Is the stock available?": 100 });
-  assert.deepEqual(widths(await exported(policy, narrow)), { ...plain, "Is the stock available?": Math.ceil(bold("Is the stock available?")) });
+  assert.deepEqual(widths(await exported(withTokens({}), narrow)), { ...plain, [text]: 100 });
+  assert.deepEqual(widths(await exported(policy, narrow)), { ...plain, [text]: Math.ceil(bold(text)) });
+  assert.deepEqual(widths(await exported(withTokens({ gatewayLabelWeight: 500 }), narrow)), { ...plain, [text]: Math.ceil(regular(text)) });
+  assert.deepEqual(widths(await exported(withTokens({ gatewayLabelWeight: 400 }), narrow)), { ...plain, [text]: 100 });
+});
+
+test("label wrap on the fixture: the formatted export keeps a gateway BPMNLabel that already holds the text", async () => {
+  const exported = async (look, source) => {
+    const options = { businessPolicy: look, profile };
+    const { rootElement } = await parseDefinitions(source, options);
+    return new TextDecoder().decode(await exportDiagram(rootElement, "drawio", options));
+  };
+  const widthOf = (out, name) => Number(out.match(new RegExp(`value="${name.replace(/[?.]/g, "\\$&")}" style="[^"]*labelWidth=([\\d.]+);`))?.[1]);
+  const text = "Is the stock available?";
+  // A 60 px BPMNLabel three lines high: below the 90 px wrap width of the drawing, but the text holds in it at 60 px,
+  // in bold as in regular, so it is exported as stored for any weight.
+  const height = Math.ceil(3 * LINE);
+  const tall = xml.replace('<dc:Bounds x="210" y="138" width="120" height="30" />', `<dc:Bounds x="240" y="138" width="60" height="${height}" />`);
+  for (const measure of [bold, regular]) {
+    const lines = wrapText(text, SIZE, 60, measure === bold, reference);
+    assert.ok(lines.length <= 3 && lines.every(line => measure(line) <= 60), JSON.stringify(lines));
+  }
+  // Without the check, the bold fit wraps at 90 px on fewer lines and exports a box wider than 60.
+  assert.ok(fitExternalLabel(text, { x: 240, y: 138, width: 60, height }, true, bold, LINE).bounds.width > 60);
+  for (const tokens of [{}, { gatewayLabelWeight: 700 }, { gatewayLabelWeight: 500 }, { gatewayLabelWeight: 400 }]) {
+    assert.equal(widthOf(await exported(withTokens(tokens), tall), text), 60, JSON.stringify(tokens));
+  }
+  // A word wider than the stated width does not fit it, even within the stated lines: the box widens to that word.
+  const word = "Supercalifragilisticexpialidocious";
+  const long = tall.replace(`name="${text}"`, `name="${word}"`);
+  assert.notEqual(long, tall);
+  assert.equal(widthOf(await exported(withTokens({ gatewayLabelWeight: 700 }), long), word), Math.ceil(bold(word)));
+  assert.equal(widthOf(await exported(withTokens({ gatewayLabelWeight: 500 }), long), word), Math.ceil(regular(word)));
+  assert.equal(widthOf(await exported(withTokens({}), long), word), 60);
 });
 
 test("label wrap on the fixture: the formatted export writes branch edge labels as values without geometry", async () => {

@@ -8,10 +8,13 @@
   weight or case of the look tokens is measured in that weight and case: its box is widened around the
   BPMNLabel centre, with the same top, instead of wrapping into lines below the stated height, and the height
   grows only when a break at spaces is still needed. A label without BPMNLabel is at least as wide as its
-  longest word. The static render, the live canvas and the layout share these lines and boxes; the formatted
-  (`drawio`) export widens the label width of a bold gateway label only when its BPMNLabel is narrower than the
-  text. The stored BPMNLabel bounds are not rewritten. Labels the look does not restyle, and labels in the engine
-  weight and the stored case, keep their output.
+  longest word. The static render, the live canvas and the layout share these lines and boxes. The formatted
+  (`drawio`) export keeps the BPMNLabel of a gateway label drawn in another weight when the text already fits it
+  (wrapped at spaces at the stated width, within the stated height), and widens its label width otherwise, with
+  the measure of the drawing (bold from weight 600). The stored BPMNLabel bounds are not rewritten. Labels the
+  look does not restyle in weight or case (a colour token alone, or the engine weight in the stored case) keep
+  the engine box and lines exactly, as in 0.5.0, including the engine breaks at hyphens and inside a word wider
+  than the box; without a colour token the upstream renderer draws them.
 
 ## 0.5.0
 

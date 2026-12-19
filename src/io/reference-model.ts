@@ -1,5 +1,5 @@
 import { applicationPresentation, annotationRole, roleLabel, applicationHost, classifyAssociation, groupsApplicationBadges, isExternalLaneEligible, metadataEntry, metadataValue, relationPaints, type BusinessPolicy, type ProcessMetadataPolicy, type RelationPaints } from "../internal/business-policy.js";
-import { fitExternalLabel, measureApplication, textWidth } from "../internal/textMetrics.js";
+import { fitExternalLabel, measureApplication, textWidth, wrapWords } from "../internal/textMetrics.js";
 import { resolveApplicationTokens, type ApplicationPresentationOptions } from "../internal/legacy-policy.js";
 import { factElement, factsOf } from "./facts.js";
 // Ephemeral formatting projection of one immutable moddle Definitions snapshot.
@@ -431,14 +431,21 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
       if (!target) fail("invalid-semantics", e, "calledElement must identify a root Process");
     }
     let labelBox = shape?.label?.bounds ? boxOf(shape.label, e) : undefined;
-    // A gateway label the look draws in bold exports the widened box the drawing fits (see `fitExternalLabel`) when
-    // its BPMNLabel is too narrow for it. A BPMNLabel that already holds it is exported as stored, like an unstyled
-    // label, and a label without one keeps no label width: draw.io does not wrap a label without a label width.
-    if (gatewayLabelWeight !== undefined && gatewayLabelWeight >= 600 && k.endsWith("Gateway") && label && labelBox && policy?.metrics) {
+    // A gateway label the look draws in a weight other than the regular one (400) is measured as the drawing measures
+    // it (bold from 600, see the renderer's `labelMetrics`). Its BPMNLabel is exported as stored, like an unstyled
+    // label, when the text already fits it: wrapped at spaces at the stated width, within the lines of the stated
+    // height, no line wider than the stated width. Otherwise it exports the widened box the drawing fits (see
+    // `fitExternalLabel`). A label without a BPMNLabel keeps no label width: draw.io does not wrap it.
+    if (gatewayLabelWeight !== undefined && gatewayLabelWeight !== 400 && k.endsWith("Gateway") && label && labelBox && policy?.metrics) {
       const size = Number(policy.presentation?.layout?.labelFontSize ?? 11);
-      const fitted = fitExternalLabel(label, { x: labelBox.x, y: labelBox.y, width: labelBox.w, height: labelBox.h }, true,
-        line => textWidth(line, size, true, policy), size * policy.metrics.lineHeight).bounds;
-      if (fitted.width > labelBox.w) labelBox = { x: fitted.x, y: fitted.y, w: fitted.width, h: Math.max(labelBox.h, fitted.height) };
+      const lineHeight = size * policy.metrics.lineHeight;
+      const measure = (line: string): number => textWidth(line, size, gatewayLabelWeight >= 600, policy);
+      const lines = wrapWords(label, labelBox.w, measure);
+      const fits = lines.length <= Math.max(1, Math.floor(labelBox.h / lineHeight + 1e-9)) && lines.every(line => measure(line) <= labelBox!.w);
+      if (!fits) {
+        const fitted = fitExternalLabel(label, { x: labelBox.x, y: labelBox.y, width: labelBox.w, height: labelBox.h }, true, measure, lineHeight).bounds;
+        if (fitted.width > labelBox.w) labelBox = { x: fitted.x, y: fitted.y, w: fitted.width, h: Math.max(labelBox.h, fitted.height) };
+      }
     }
     const n: RefNode = { id: e.id, type, label, box, semanticOrder: rank.get(e)!, ...(k.endsWith("Gateway") ? { subtype: k === "ParallelGateway" ? "AND" : "OR" } : {}), ...(target ? { calledProcess: target.id } : {}), ...(labelBox ? { labelBox } : {}) };
     if (metadata && ITEM_TYPES.has(type) && !laneEls.includes(facts?.lane)) n.configuredItem = true;

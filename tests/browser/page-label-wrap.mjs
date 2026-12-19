@@ -44,7 +44,16 @@ window.labelWrap = async (variant = {}) => {
       const failure = await handle.modeler.importXML(xml, {}).then(() => null, error => error.message);
       importWindow = { failure, importing: renderer.importing };
     }
-    return { diagnostics, rendered, editor: labels(host), boxes, saved, importWindow };
+    if (variant.failDefinitions) {
+      // `importDefinitions` fires no `import.done`: a render that throws must still close the import window.
+      const renderer = handle.modeler.get("annotatedRenderer");
+      const definitions = handle.modeler.getDefinitions();
+      const failure = await handle.modeler.importDefinitions(definitions, {}).then(() => null, error => error.message);
+      importWindow = { failure, importing: renderer.importing };
+    }
+    const fills = Object.fromEntries([...host.querySelectorAll('[data-element-id$="_label"] text')]
+      .map(text => [text.closest("[data-element-id]").getAttribute("data-element-id"), text.style.fill || text.getAttribute("fill")]));
+    return { diagnostics, rendered, editor: labels(host), boxes, saved, importWindow, fills };
   } finally {
     handle.destroy();
   }
