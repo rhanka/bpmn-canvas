@@ -76,15 +76,23 @@ export function defaultExternalLabelBounds(shape: LabelBounds): LabelBounds {
  * The box is centred on the centre x of `bounds` and keeps its top, as the drawing engine places external labels:
  * a label whose lines fit the stated height stays inside the stated box, clear of the flow the author kept it off.
  */
-export function fitExternalLabel(text: string, bounds: LabelBounds, stated: boolean, width: (line: string) => number, lineHeight: number): {
+export function fitExternalLabel(text: string, bounds: LabelBounds, stated: boolean, measure: (line: string) => number, lineHeight: number): {
   lines: string[]; bounds: LabelBounds;
 } {
+  // One measure per distinct line: the width function may be backed by the drawing engine.
+  const known = new Map<string, number>();
+  const width = (line: string): number => {
+    let w = known.get(line);
+    if (w === undefined) known.set(line, (w = measure(line)));
+    return w;
+  };
   const start = Math.max(bounds.width, EXTERNAL_LABEL_WIDTH);
   let lines = wrapWords(text, start, width);
   if (stated) {
     const paragraphs = (text ?? "").split("\n").length;
     const room = Math.max(1, Math.floor(bounds.height / lineHeight + 1e-9), paragraphs);
     if (lines.length > room) {
+      // The narrowest fitting width is the width of one of its lines, a run of consecutive words of one paragraph.
       const candidates = new Set<number>();
       for (const para of (text ?? "").split("\n")) {
         const words = para.split(/\s+/).filter(Boolean);
@@ -95,13 +103,17 @@ export function fitExternalLabel(text: string, bounds: LabelBounds, stated: bool
           }
         }
       }
-      for (const w of [...candidates].sort((a, b) => a - b)) {
-        const fitted = wrapWords(text, w, width);
-        if (fitted.length <= room) {
-          lines = fitted;
-          break;
-        }
+      // The greedy wrap never needs more lines at a larger width, so the first fitting candidate is found by
+      // bisection. The widest candidate (a whole paragraph on one line) always fits.
+      const sorted = [...candidates].sort((a, b) => a - b);
+      let low = 0;
+      let high = sorted.length - 1;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        if (wrapWords(text, sorted[mid]!, width).length <= room) high = mid;
+        else low = mid + 1;
       }
+      if (sorted.length) lines = wrapWords(text, sorted[low]!, width);
     }
   }
   const textW = Math.max(0, ...lines.map(width));

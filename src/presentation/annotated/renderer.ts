@@ -142,8 +142,9 @@ export class AnnotatedRenderer extends BaseRenderer {
     this.tokens = config?.lookTokens ?? (() => { throw new ProfileContractError("profile-resource-missing"); })();
     // The engine sizes an external label at import with its own style. A label the look draws in another weight or
     // case is refitted before it is drawn, so its box and its painted lines come from one measure.
+    // A failed render fires `import.done` without `import.render.complete`: both end the import window.
     eventBus.on("import.render.start", () => { this.importing = true; });
-    eventBus.on("import.render.complete", () => { this.importing = false; });
+    for (const end of ["import.render.complete", "import.done", "diagram.clear"]) eventBus.on(end, () => { this.importing = false; });
     eventBus.on("shape.add", 1500, (event: Any) => { if (this.importing) this.fitLabel(event.element); });
   }
 
@@ -156,8 +157,39 @@ export class AnnotatedRenderer extends BaseRenderer {
     const weight = branch ? t.branchLabelWeight : gateway ? t.gatewayLabelWeight : undefined;
     if (weight === undefined && !(branch && (t.branchLabelCase !== undefined || t.branchLabelText !== undefined))) return undefined;
     const casing = branch ? t.branchLabelCase : undefined;
-    // Only a weight or a case changes the measure; a colour alone keeps the box of the engine.
-    return { text: displayCase(shape.businessObject.name ?? "", casing), weight, metrics: weight !== undefined || casing !== undefined };
+    const name = shape.businessObject.name ?? "";
+    const text = displayCase(name, casing);
+    // Only a weight other than the engine's, or a case that changes the text, changes the measure. A colour alone,
+    // or the engine weight in the stored case, keeps the box and the lines of the engine, as an unstyled label.
+    const base = this.textRenderer.getExternalStyle().fontWeight;
+    const baseWeight = base === undefined || base === "normal" ? 400 : base === "bold" ? 700 : Number(base);
+    return { text, weight, metrics: (weight !== undefined && weight !== baseWeight) || text !== name };
+  }
+
+  /**
+   * Paint a label the engine sized (see `configuredLabel`): the engine layout as before, unless that layout breaks a
+   * word (the engine cuts a word wider than its box, and breaks at hyphens). Then the lines break at white space only,
+   * with the engine measure.
+   */
+  private engineText(text: string, shape: Any, style: Record<string, unknown>): SVGElement {
+    const drawn = this.textRenderer.createText(text, { box: { width: shape.width, height: shape.height }, style }) as SVGElement;
+    const words = (painted: string): string => painted.split(/\s+/).filter(Boolean).join(" ");
+    const spans = (svgSelectAll(drawn, "tspan") as SVGElement[]).map(span => span.textContent ?? "");
+    if (words(spans.join(" ")) === words(text)) return drawn;
+    const measure = (line: string): number => this.textRenderer.getDimensions(line, { box: { width: 1e6, height: 1e6 }, style }).width as number;
+    return this.wholeWords(wrapWords(text, shape.width, measure), shape, style, measure);
+  }
+
+  /**
+   * Paint pre-wrapped lines. The engine lays out each line in a box at least as wide as that line in its own measure,
+   * so it cannot wrap a line again; a line wider than the label box stays centred on the box.
+   */
+  private wholeWords(lines: string[], shape: Any, style: Record<string, unknown>, width: (line: string) => number): SVGElement {
+    const painted = Math.max(shape.width, ...lines.map(line => Math.ceil(Math.max(width(line),
+      this.textRenderer.getDimensions(line, { box: { width: 1e6, height: 1e6 }, style }).width as number))));
+    const text = this.textRenderer.createText(lines.join("\n"), { box: { width: painted, height: shape.height }, style }) as SVGElement;
+    if (painted > shape.width) svgAttr(text, { transform: `translate(${(shape.width - painted) / 2} 0)` });
+    return text;
   }
 
   /** Style, width function and line height of an external label in `weight`: the policy metrics when it has them. */
@@ -308,13 +340,10 @@ export class AnnotatedRenderer extends BaseRenderer {
       const fill = userTinted ? getLabelColor(shape) : (branch ? t.branchLabelText : undefined) ?? t.labelText;
       const { style: external, width } = this.labelMetrics(configured.weight);
       const style = { ...external, fill };
-      // Lines break at spaces only, with the measure that sized the box; a word wider than the box stays whole and
-      // the text stays centred on the box.
-      const lines = wrapWords(configured.text, shape.width, width);
-      const painted = Math.max(shape.width, ...lines.map(line => Math.ceil(Math.max(width(line),
-        this.textRenderer.getDimensions(line, { box: { width: 1e6, height: 1e6 }, style }).width as number))));
-      const text = this.textRenderer.createText(lines.join("\n"), { box: { width: painted, height: shape.height }, style });
-      if (painted > shape.width) svgAttr(text, { transform: `translate(${(shape.width - painted) / 2} 0)` });
+      // A refitted box: lines break at spaces only, with the measure that sized the box (see `fitLabel`).
+      const text = configured.metrics
+        ? this.wholeWords(wrapWords(configured.text, shape.width, width), shape, style, width)
+        : this.engineText(configured.text, shape, style);
       svgAttr(text, { fill });
       svgClasses(text).add("djs-label");
       svgAppend(parentGfx, text);

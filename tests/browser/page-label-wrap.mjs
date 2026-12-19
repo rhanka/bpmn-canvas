@@ -1,7 +1,7 @@
 // External label wrap (0.5.1): the lines and boxes of the external labels on the static render and on the live
-// canvas, read from the same fixture and policy.
+// canvas, read from the same fixture and policy. A variant may replace the policy and the diagram.
 import { createBpmnCanvas, renderDiagrams } from "../../dist/index.js";
-import xml from "../fixtures/label-wrap/labels.bpmn";
+import fixtureXml from "../fixtures/label-wrap/labels.bpmn";
 
 function labels(root) {
   const out = {};
@@ -18,9 +18,10 @@ function labels(root) {
   return out;
 }
 
-window.labelWrap = async () => {
-  const { policy, profile } = window.__fixture;
-  const options = { businessPolicy: policy, profile };
+window.labelWrap = async (variant = {}) => {
+  const policy = variant.policy ?? window.__fixture.policy;
+  const xml = variant.xml ?? fixtureXml;
+  const options = { businessPolicy: policy, profile: window.__fixture.profile };
   const { diagrams, diagnostics } = await renderDiagrams(xml, options);
   if (!diagrams.length) throw new Error(JSON.stringify(diagnostics));
   const holder = document.createElement("div");
@@ -36,7 +37,14 @@ window.labelWrap = async () => {
     const registry = handle.modeler.get("elementRegistry");
     const boxes = Object.fromEntries(registry.filter(e => e.type === "label").map(e => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]));
     const saved = (await handle.modeler.saveXML()).xml;
-    return { diagnostics, rendered, editor: labels(host), boxes, saved };
+    let importWindow;
+    if (variant.failImport) {
+      // A render that throws after `import.render.start` (a diagram without a plane) must not leave the import open.
+      const renderer = handle.modeler.get("annotatedRenderer");
+      const failure = await handle.modeler.importXML(xml, {}).then(() => null, error => error.message);
+      importWindow = { failure, importing: renderer.importing };
+    }
+    return { diagnostics, rendered, editor: labels(host), boxes, saved, importWindow };
   } finally {
     handle.destroy();
   }
