@@ -527,7 +527,7 @@ when you do not name it. An explicit per-type value always wins. The category na
 | Group | Keys |
 |---|---|
 | Text | `fontFamily`, `fontSize`, `text`, `headerText` (pool and lane header columns), `labelText` (labels outside their shape) |
-| Strokes | `strokeWidth`, `stroke`, `flow` (sequence flows), `link` (associations, data links), `docLink` + `docLinkDash` (associations to a `[LX-MK-1]`, directional ones included and drawn without arrow; default: same as `link`, `5 5`) |
+| Strokes | `strokeWidth`, `stroke`, `flow` (sequence flows), `link` (associations, data links), `docLink` + `docLinkDash` (associations to a `[LX-MK-1]`; default: same as `link`, `5 5`; arrow head via `docLinkArrow`) |
 | Task | `taskLine`, `taskFill`, `taskFillEnd` (horizontal gradient from `taskFill` to `taskFillEnd`) |
 | Event, gateway | `eventLine`, `eventFill`, `gatewayLine`, `gatewayFill` |
 | Pool, lane | `poolLine`, `poolFill`, `laneLine`, `laneFill`, `laneHeaderFill` (header column, default: `laneFill`) |
@@ -536,7 +536,95 @@ when you do not name it. An explicit per-type value always wins. The category na
 | Task input and output (data object) | `dataLine`, `dataFill` |
 | `[LX-MK-2]` annotation (component box) | `appLine`, `appFill` |
 
-A BPMN-in-Color fill or stroke set on an element in the XML wins over the token.
+Optional tokens (all omitted from the required `tokens` list in `business-policy.schema.json`; accepted in `presentation.looks[].tokens` and as runtime `tokens` overrides):
+
+| Token | Allowed values | Default when absent | Effect |
+|---|---|---|---|
+| `docLinkArrow` | `"none" \| "open" \| "triangle-open"` | Renderer: `"triangle-open"` with `classification.metadata`, `"none"` without. `relationPaints`: `"triangle-open"`. | Arrow head on `[LX-MK-1]` associations in the annotated renderer (without metadata, applies when `associationDirection="One"`). For configured (`classification.metadata`) `document` associations, `drawio` emits `startArrow=none;endArrow=none;endFill=0;` (`"none"`), `startArrow=none;endArrow=open;endFill=0;` (`"open"`), or `startArrow=none;endArrow=block;endFill=0;` (`"triangle-open"`), and `sparx` sets `associationDirection="None"` for `"none"` or `"One"` otherwise. Without metadata, neither export applies `docLinkArrow`. |
+| `dataLinkDash` | String matching `^\d+(?:\.\d+)?(?: +\d+(?:\.\d+)?)*$` | `"5 5"` | `stroke-dasharray` on data links in the annotated renderer and `dashPattern` in `drawio` for configured data relations. When set on an unconfigured data association with `dataLinkArrow: true`, the renderer uses an `"open"` arrow instead of `"filled"`. |
+| `roleLabelCase` | `"none" \| "upper"` | `"none"` (unchanged) | Case of role lane headers in the annotated renderer (`bpmn:Lane` with no `kindPath` value or equal to `metadata.role`). |
+| `appLabelCase` | `"none" \| "upper"` | Role rule's `labelCase` (unchanged for `"none"`) | Case of `[LX-MK-2]` application box labels in the annotated renderer, layout input and formatted exports. Setting it turns on fitted multiline box sizing. |
+| `appLabelWeight` | Integer `1..1000` | `700` (bold: `weight >= 600`) | `font-weight` of fitted multiline application boxes in the annotated renderer, bold metric selection for layout/export sizing, and `fontStyle=1`/`0` in `drawio`. Setting it turns on fitted multiline box sizing. |
+| `gatewayLabelWeight` | Integer `1..1000` | Unset (upstream renderer) | `fontWeight` of external labels on `bpmn:Gateway` shapes in the annotated renderer. |
+| `branchLabelText` | Non-empty color string | `labelText` | Fill color of external labels on `bpmn:SequenceFlow` connections starting from a `bpmn:Gateway` in the annotated renderer. |
+| `branchLabelCase` | `"none" \| "upper"` | `"none"` (unchanged) | Case of external labels on `bpmn:SequenceFlow` connections starting from a `bpmn:Gateway` in the annotated renderer. |
+| `branchLabelWeight` | Integer `1..1000` | Unset (upstream renderer) | `fontWeight` of external labels on `bpmn:SequenceFlow` connections starting from a `bpmn:Gateway` in the annotated renderer. |
+
+A BPMN-in-Color fill or stroke set on an element in the XML wins over the token (and a DI `color:color` wins over `branchLabelText`).
+
+### Relation and label presentation
+
+Relation classification and presentation are opt-in through `business-policy/1` entries and the optional tokens above:
+
+- `classification.metadata` switches on configured relation classification, companion admission, and JSON-metadata reading from `documentation` elements. Required keys: `kindPath`, `actorPath`, `labelPath` (non-empty string arrays), and three distinct non-empty strings `external`, `role`, `reference`. Optional `normalization`: `externalLaneName`, `referenceLaneName`, `referenceParticipantName`, `externalCalls` (`"all" | "marked"`).
+- `presentation.callMarker` (`{ value, className }`) sets `data-marker` and the marker class on call activities in the annotated renderer, and enables grouped application presentation when paired with `classification.metadata`.
+- `presentation.layout.reservedBands` configures reserved bands and link routing (`poolGap`, `referenceInset`, `itemGap`, `attachmentInset`; optional `referenceMargin`, `referenceDepartureOffset`, `itemDepartureOffset`, `hostApproachOffset`, `routeBelowApplication`, `dataOrder: "diagram"`). When omitted while `classification.metadata` is set, layout derives default band geometry from `channel`, `poolHeader`, `groupGap` and `attachmentInset: 8`.
+
+One classifier (`classifyAssociation` in `src/internal/business-policy.ts`) is shared by layout input (`processModel.ts`), the annotated renderer (`presentation/annotated/style.ts`) and formatted export (`io/reference-model.ts`). It classifies `bpmn:Association` elements from stored `associationDirection`, endpoint kinds and external-lane eligibility; `bpmn:SequenceFlow` and `bpmn:Data*Association` map to `sequence` and `data`:
+
+| Kind | Match | Annotated renderer | `drawio` export | `sparx` export |
+|---|---|---|---|---|
+| `sequence` (flow) | `bpmn:SequenceFlow` (conditional/default stay upstream in the annotated renderer) | Solid `flow` stroke, filled arrow | `flowTail` | `bpmn:sequenceFlow` |
+| `trigger` | `bpmn:Association`, `associationDirection="One"`, `call` → `start` or `end` → `call` | Solid `flow` stroke, filled arrow; joins flow column layout when bands are active | `flowTail`, `endArrow=block;endFill=1;dashed=0;` | `bpmn:association`, `associationDirection="One"` |
+| `data` | `bpmn:DataInputAssociation` / `bpmn:DataOutputAssociation`, or (with metadata) `bpmn:Association`, `associationDirection="One"`, external-lane `call` → `port-in` or `port-out` → external-lane `call` | `link` stroke, `dataLinkDash` (default `5 5`), arrow `none` if `dataLinkArrow: false` else `open` (unclassified `Data*Association` uses `filled` when `dataLinkArrow: true` and `dataLinkDash` is absent) | `linkTail`, `dashed=1;dashPattern=…`, `endArrow=none` or `open` (`endFill=0`) for configured links | `bpmn:association`; configured links set `associationDirection` (`None` / `One`) |
+| `document` | `bpmn:Association`, `associationDirection="One"`, with either endpoint on a `[LX-MK-1]` annotation | `docLink` stroke, `docLinkDash` (default `5 5`), arrow `docLinkArrow` (`triangle-open` with metadata, `none` without) | `linkTail`, `dashed=1;dashPattern=…`, `endArrow` from `docLinkArrow` (`none` / `open` / `block;endFill=0`) | `bpmn:association`; configured links set `associationDirection` (`None` / `One`) |
+| `neutral` | `bpmn:Association` with `associationDirection` absent or `"None"` | `link` stroke (with metadata), `1 2` dash, no arrow; with metadata, draws `metadata.labelPath` text at the polyline midpoint | `linkTail`, `startArrow=none;endArrow=none;endFill=0;dashed=1;dashPattern=1 2;` | `bpmn:association`, `associationDirection="None"` (configured links) |
+
+Other `associationDirection` values are not classified by `classifyAssociation`. In the annotated renderer and layout input, an unclassified association ending on a `[LX-MK-1]` falls back to document/link styling; in formatted export, unsupported directed associations are refused with `unsupported-element`.
+
+**Application boxes.** With `classification.metadata` and at least one configured presentation feature (`presentation.callMarker` or any of the nine optional tokens), multiple `[LX-MK-2]` annotations on one activity are joined with newlines into one fitted multiline box in the annotated renderer and formatted export, using the same `measureApplication` sizing as layout (and `appLabelCase` / `appLabelWeight` when set). In `processModel.ts`, `metadata` alone already joins them for layout. Without grouping enabled, formatted export refuses multiple application annotations on one activity (`unsupported-element`), and setting only `appLabelCase` or `appLabelWeight` keeps separate fitted multiline boxes in the annotated renderer.
+
+**Formatted `drawio` export.**
+
+- **Companion page.** Admitted only for `drawio` when `classification.metadata` is set and a `bpmn:Collaboration` has two participants referencing distinct root processes: one process and its sole empty lane are both marked `metadata.reference` at `metadata.kindPath`, the process is non-executable (raw `isExecutable` neither `"true"` nor `"1"` after trimming), has no `flowElements`, `artifacts` or nested lanes, and is not referenced by another collaboration. It renders as a second pool/lane in the same page holding the `[LX-MK-1]` document annotations.
+- **Lane identity.** In `drawio`, the companion lane is keyed by numeric index (`page.lanes.length`), so it never collides with a main-process lane sharing its name; regular lanes remain keyed by `lane.name`. Layout returns `laneIds` when bands are active and any lane has an `id`.
+- **Edge styles.** Configured associations (and `data` links touching an unlaned/undirected configured item) emit explicit `startArrow`, `endArrow`, `endFill`, `dashed` and `dashPattern` values from the shared relation paints, and formatted export rejects disagreeing edge endpoints or multiple DI edges on those relations.
+
+Without these policy entries and optional tokens, existing output is unchanged.
+
+Minimal `business-policy/1` fragment (place `metadata` under `classification`, and `callMarker` / `layout.reservedBands` under `presentation`):
+
+```json
+{
+  "classification": {
+    "metadata": {
+      "kindPath": ["kind"],
+      "actorPath": ["actor"],
+      "labelPath": ["label"],
+      "external": "external",
+      "role": "role",
+      "reference": "reference"
+    }
+  },
+  "presentation": {
+    "callMarker": { "value": "external-call", "className": "external-call-marker" },
+    "layout": {
+      "reservedBands": {
+        "poolGap": 24,
+        "referenceInset": 30,
+        "itemGap": 10,
+        "attachmentInset": 8
+      }
+    }
+  }
+}
+```
+
+Minimal runtime tokens example:
+
+```json
+{
+  "docLinkArrow": "triangle-open",
+  "dataLinkDash": "7 4",
+  "roleLabelCase": "upper",
+  "appLabelCase": "none",
+  "appLabelWeight": 700,
+  "gatewayLabelWeight": 700,
+  "branchLabelText": "#123456",
+  "branchLabelCase": "upper",
+  "branchLabelWeight": 700
+}
+```
 
 ### Palette action ids
 
