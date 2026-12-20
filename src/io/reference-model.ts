@@ -1,5 +1,5 @@
 import { applicationPresentation, annotationRole, roleLabel, applicationHost, classifyAssociation, groupsApplicationBadges, isExternalLaneEligible, metadataEntry, metadataValue, relationPaints, type BusinessPolicy, type ProcessMetadataPolicy, type RelationPaints } from "../internal/business-policy.js";
-import { measureApplication } from "../internal/textMetrics.js";
+import { fitExternalLabel, measureApplication, textWidth, wrapWords } from "../internal/textMetrics.js";
 import { resolveApplicationTokens, type ApplicationPresentationOptions } from "../internal/legacy-policy.js";
 import { factElement, factsOf } from "./facts.js";
 // Ephemeral formatting projection of one immutable moddle Definitions snapshot.
@@ -330,6 +330,7 @@ export function readReferencePages(definitions: BpmnDefinitions, policy?: Busine
     ...applicationPresentation(tokens),
     fit: tokens?.appLabelCase !== undefined || tokens?.appLabelWeight !== undefined,
     allowGrouping: groupsApplicationBadges(policy, tokens),
+    gatewayLabelWeight: tokens?.gatewayLabelWeight,
   };
   const presentation: RefPresentation = {
     ...(typography.fit ? { appTypography: { bold: typography.bold } } : {}),
@@ -340,7 +341,7 @@ export function readReferencePages(definitions: BpmnDefinitions, policy?: Busine
   consumed.assertComplete(definitions);
   return pages;
 }
-function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwner | undefined, byId: Map<string, E>, consumed: ProjectionConsumption, policy: BusinessPolicy | undefined, presentation: RefPresentation, { casing, bold, fit, allowGrouping }: ReturnType<typeof applicationPresentation> & { fit: boolean; allowGrouping: boolean }): RefPage {
+function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwner | undefined, byId: Map<string, E>, consumed: ProjectionConsumption, policy: BusinessPolicy | undefined, presentation: RefPresentation, { casing, bold, fit, allowGrouping, gatewayLabelWeight }: ReturnType<typeof applicationPresentation> & { fit: boolean; allowGrouping: boolean; gatewayLabelWeight?: number | undefined }): RefPage {
   const metadata = policy?.classification?.metadata;
   if (metadata) consumed.metadata(process, metadata.kindPath);
   consumed.consume(process, "flowElements", "artifacts", "laneSets");
@@ -429,7 +430,26 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
       target = list(definitions, "rootElements").find((p) => p.$type === "bpmn:Process" && p.id === e.calledElement);
       if (!target) fail("invalid-semantics", e, "calledElement must identify a root Process");
     }
-    const n: RefNode = { id: e.id, type, label, box, semanticOrder: rank.get(e)!, ...(k.endsWith("Gateway") ? { subtype: k === "ParallelGateway" ? "AND" : "OR" } : {}), ...(target ? { calledProcess: target.id } : {}), ...(shape?.label?.bounds ? { labelBox: boxOf(shape.label, e) } : {}) };
+    let labelBox = shape?.label?.bounds ? boxOf(shape.label, e) : undefined;
+    // A gateway label the look draws in a weight other than the regular one (400) is measured as the drawing measures
+    // it (bold from 600, see the renderer's `labelMetrics`). Its BPMNLabel is exported as stored, like an unstyled
+    // label, when the text already fits it: wrapped at spaces at the stated width, within the lines of the stated
+    // height (at least one line per explicit line, as `fitExternalLabel` counts them), no line wider than the stated
+    // width. Otherwise it exports the widened box the drawing fits (see `fitExternalLabel`). A label without a
+    // BPMNLabel keeps no label width: draw.io does not wrap it.
+    if (gatewayLabelWeight !== undefined && gatewayLabelWeight !== 400 && k.endsWith("Gateway") && label && labelBox && policy?.metrics) {
+      const size = Number(policy.presentation?.layout?.labelFontSize ?? 11);
+      const lineHeight = size * policy.metrics.lineHeight;
+      const measure = (line: string): number => textWidth(line, size, gatewayLabelWeight >= 600, policy);
+      const lines = wrapWords(label, labelBox.w, measure);
+      const room = Math.max(1, Math.floor(labelBox.h / lineHeight + 1e-9), label.split("\n").length);
+      const fits = lines.length <= room && lines.every(line => measure(line) <= labelBox!.w);
+      if (!fits) {
+        const fitted = fitExternalLabel(label, { x: labelBox.x, y: labelBox.y, width: labelBox.w, height: labelBox.h }, true, measure, lineHeight).bounds;
+        if (fitted.width > labelBox.w) labelBox = { x: fitted.x, y: fitted.y, w: fitted.width, h: Math.max(labelBox.h, fitted.height) };
+      }
+    }
+    const n: RefNode = { id: e.id, type, label, box, semanticOrder: rank.get(e)!, ...(k.endsWith("Gateway") ? { subtype: k === "ParallelGateway" ? "AND" : "OR" } : {}), ...(target ? { calledProcess: target.id } : {}), ...(labelBox ? { labelBox } : {}) };
     if (metadata && ITEM_TYPES.has(type) && !laneEls.includes(facts?.lane)) n.configuredItem = true;
     if (li !== undefined && li >= 0) { n.laneIndex = li; n.laneName = (lanes[li] ?? companion?.lane)?.name ?? ""; }
     nodes.set(e.id, n);

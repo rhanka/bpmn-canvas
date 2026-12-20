@@ -132,20 +132,14 @@ export function wrapText(policy, text, size, maxWidth, bold = false) {
   const lines = [];
   for (const para of (text ?? "").split("\n")) {
     let cur = "";
-    for (let word of para.split(/\s+/).filter(Boolean)) {
+    // 0.5.1: lines break at white space only; a word wider than maxWidth stays whole on its own line.
+    for (const word of para.split(/\s+/).filter(Boolean)) {
       const cand = cur ? `${cur} ${word}` : word;
-      if (textWidth(policy, cand, size, bold) <= maxWidth) {
+      if (!cur || textWidth(policy, cand, size, bold) <= maxWidth) {
         cur = cand;
         continue;
       }
-      if (cur) lines.push(cur);
-      cur = "";
-      while (textWidth(policy, word, size, bold) > maxWidth && word.length > 1) {
-        let cut = word.length;
-        while (cut > 1 && textWidth(policy, word.slice(0, cut), size, bold) > maxWidth) cut -= 1;
-        lines.push(word.slice(0, cut));
-        word = word.slice(cut);
-      }
+      lines.push(cur);
       cur = word;
     }
     lines.push(cur);
@@ -176,7 +170,8 @@ export function labelBox(policy, text, size, maxW, bold = false) {
   if (!(text ?? "").trim()) return [0, 0];
   const lines = wrapText(policy, text, size, maxW, bold);
   const w = Math.max(...lines.map((l) => textWidth(policy, l, size, bold)));
-  return [Math.ceil(Math.min(maxW, w) + 4), Math.ceil(lines.length * size * lh(policy) + 2)];
+  // 0.5.1: the box holds a word wider than maxW.
+  return [Math.ceil(w + 4), Math.ceil(lines.length * size * lh(policy) + 2)];
 }
 /** Badge size used by the layout (swimlaneLayout.ts:115-122). */
 export function badgeSize(policy, name, hostW) {

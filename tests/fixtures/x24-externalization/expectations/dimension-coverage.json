@@ -2477,7 +2477,6 @@
     "mutation": 35,
     "cases": [
      "x24-A-006-layout-size",
-     "x24-A-008-render-badges",
      "x24-A-023-layout-process"
     ]
    },

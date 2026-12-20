@@ -2,6 +2,7 @@ import { validateLayoutPolicyFields } from "./policy-admission.js";
 import {
   applicationHost,
   applicationPresentation,
+  displayCase,
   type ApplicationTokens,
   type BusinessPolicy,
   type ReservedBandGeometry,
@@ -76,6 +77,10 @@ export function createLayout(input?: BusinessPolicy, tokens?: ApplicationTokens)
   const applicationTokens = tokens ?? resolveApplicationTokens(policy);
   const { bold: applicationBold } = applicationPresentation(applicationTokens);
   const fitApplicationLines = applicationTokens?.appLabelCase !== undefined || applicationTokens?.appLabelWeight !== undefined;
+  // External labels the look draws in its own weight and case are measured in that weight and case.
+  const gatewayLabelBold = (applicationTokens?.gatewayLabelWeight ?? 400) >= 600;
+  const branchLabelBold = (applicationTokens?.branchLabelWeight ?? 400) >= 600;
+  const branchLabelCase = applicationTokens?.branchLabelCase;
   const textWidth = (text: string, size: number, bold = false): number => measureWidth(text, size, bold, policy);
   const wrapText = (text: string, size: number, width: number, bold = false): string[] => wrapMeasured(text, size, width, bold, policy);
 const poolHeader = l.poolHeader;
@@ -138,7 +143,8 @@ function labelBox(text: string, size: number, maxW: number, bold = false): [numb
   if (!(text ?? "").trim()) return [0, 0];
   const lines = wrapText(text, size, maxW, bold);
   const w = Math.max(...lines.map((l) => textWidth(l, size, bold)));
-  return [Math.ceil(Math.min(maxW, w) + 4), Math.ceil(lines.length * size * lineHeight + 2)];
+  // A word wider than maxW stays whole on its line: the box holds it.
+  return [Math.ceil(w + 4), Math.ceil(lines.length * size * lineHeight + 2)];
 }
 
 // --- sizes ------------------------------------------------------------------
@@ -365,7 +371,7 @@ async function layoutProcess(
   const labelsWh = new Map<string, [number, number]>();
   for (const [n, nd] of nodeOf) {
     const k = kind.get(n)!;
-    if (k === "start" || k === "end" || k === "event" || k === "gateway") labelsWh.set(n, labelBox(textOf(nd), labelFont, labelMaxW.event));
+    if (k === "start" || k === "end" || k === "event" || k === "gateway") labelsWh.set(n, labelBox(textOf(nd), labelFont, labelMaxW.event, k === "gateway" && gatewayLabelBold));
     else if (ARTIFACT_TYPES.has(k) && k !== "document") labelsWh.set(n, labelBox(textOf(nd), labelFont, labelMaxW.ITEM));
   }
   const appWh = new Map<string, [number, number]>();
@@ -643,7 +649,8 @@ async function layoutProcess(
     }
     edges.push(pts);
     if (c.label) {
-      const [lw, lh] = labelBox(c.label, labelFont, 120);
+      const branch = kind.get(c.source) === "gateway";
+      const [lw, lh] = branch ? labelBox(displayCase(c.label, branchLabelCase), labelFont, 120, branchLabelBold) : labelBox(c.label, labelFont, 120);
       const [p0, p1, p2, p3] = pts as [Point, Point, Point, Point];
       const elbow = pts.length === 4 && p1[0] === p2[0] && p0[1] === p1[1];
       const [[x1, y1], [x2, y2]] = elbow ? [p2, p3] : [p0, p1];
