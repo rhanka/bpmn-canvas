@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.1 (unreleased)
+## 0.5.1
 
 - Fixed: text no longer breaks inside a word. `wrapText` and every text fit built on it (layout label boxes,
   application boxes, document heights) break lines at spaces and explicit newlines only; a word wider than the
