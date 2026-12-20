@@ -21,7 +21,7 @@ category from the migration inventory rather than a value supplied by this packa
 A BPMN 2.0 editing canvas built on [bpmn-js](https://github.com/bpmn-io/bpmn-js):
 framework-independent core, optional React and assistant-ui adapters.
 
-Status: 0.5.0. The API below is implemented and tested but not frozen (0.x). Changes: see
+Status: 0.5.1. The API below is implemented and tested but not frozen (0.x). Changes: see
 [Upgrading from 0.3](#upgrading-from-03), [Upgrading from 0.2](#upgrading-from-02) and
 [Upgrading from 0.1](#upgrading-from-01).
 
