@@ -434,14 +434,16 @@ function readPage(definitions: E, process: E, index: number, poolOwner: PoolOwne
     // A gateway label the look draws in a weight other than the regular one (400) is measured as the drawing measures
     // it (bold from 600, see the renderer's `labelMetrics`). Its BPMNLabel is exported as stored, like an unstyled
     // label, when the text already fits it: wrapped at spaces at the stated width, within the lines of the stated
-    // height, no line wider than the stated width. Otherwise it exports the widened box the drawing fits (see
-    // `fitExternalLabel`). A label without a BPMNLabel keeps no label width: draw.io does not wrap it.
+    // height (at least one line per explicit line, as `fitExternalLabel` counts them), no line wider than the stated
+    // width. Otherwise it exports the widened box the drawing fits (see `fitExternalLabel`). A label without a
+    // BPMNLabel keeps no label width: draw.io does not wrap it.
     if (gatewayLabelWeight !== undefined && gatewayLabelWeight !== 400 && k.endsWith("Gateway") && label && labelBox && policy?.metrics) {
       const size = Number(policy.presentation?.layout?.labelFontSize ?? 11);
       const lineHeight = size * policy.metrics.lineHeight;
       const measure = (line: string): number => textWidth(line, size, gatewayLabelWeight >= 600, policy);
       const lines = wrapWords(label, labelBox.w, measure);
-      const fits = lines.length <= Math.max(1, Math.floor(labelBox.h / lineHeight + 1e-9)) && lines.every(line => measure(line) <= labelBox!.w);
+      const room = Math.max(1, Math.floor(labelBox.h / lineHeight + 1e-9), label.split("\n").length);
+      const fits = lines.length <= room && lines.every(line => measure(line) <= labelBox!.w);
       if (!fits) {
         const fitted = fitExternalLabel(label, { x: labelBox.x, y: labelBox.y, width: labelBox.w, height: labelBox.h }, true, measure, lineHeight).bounds;
         if (fitted.width > labelBox.w) labelBox = { x: fitted.x, y: fitted.y, w: fitted.width, h: Math.max(labelBox.h, fitted.height) };

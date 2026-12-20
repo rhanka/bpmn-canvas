@@ -51,6 +51,17 @@ window.labelWrap = async (variant = {}) => {
       const failure = await handle.modeler.importDefinitions(definitions, {}).then(() => null, error => error.message);
       importWindow = { failure, importing: renderer.importing };
     }
+    if (variant.staleMicrotask) {
+      // Two imports start in one turn: the microtask of the first runs while the second is still open.
+      const renderer = handle.modeler.get("annotatedRenderer");
+      const eventBus = handle.modeler.get("eventBus");
+      let during;
+      eventBus.fire("import.render.start", { definitions: {} });
+      queueMicrotask(() => { during = Boolean(renderer.importing); });
+      eventBus.fire("import.render.start", { definitions: {} });
+      await new Promise(resolve => setTimeout(resolve, 0));
+      importWindow = { during, after: renderer.importing };
+    }
     const fills = Object.fromEntries([...host.querySelectorAll('[data-element-id$="_label"] text')]
       .map(text => [text.closest("[data-element-id]").getAttribute("data-element-id"), text.style.fill || text.getAttribute("fill")]));
     return { diagnostics, rendered, editor: labels(host), boxes, saved, importWindow, fills };

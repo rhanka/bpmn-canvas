@@ -131,7 +131,7 @@ export class AnnotatedRenderer extends BaseRenderer {
   private readonly tokens: AnnotatedTokens;
 
   private readonly businessPolicy: BusinessPolicy | undefined;
-  private importing = false;
+  private importing: symbol | false = false;
   constructor(eventBus: Any, textRenderer: Any, canvas: Any, config: BpmnCanvasConfig | undefined, bpmnRenderer: Any) {
     super(eventBus, RENDER_PRIORITY);
     this.businessPolicy = config?.businessPolicy;
@@ -143,11 +143,11 @@ export class AnnotatedRenderer extends BaseRenderer {
     // The engine sizes an external label at import with its own style. A label the look draws in another weight or
     // case is refitted before it is drawn, so its box and its painted lines come from one measure.
     // The graphical import renders synchronously after `import.render.start`. A failed render skips
-    // `import.render.complete`, and `importDefinitions` then fires no `import.done`, so the window also closes in
-    // the microtask that follows the render, whatever its outcome.
+    // `import.render.complete` and `importDefinitions` fires no `import.done`, so the window also closes in the
+    // microtask that follows the render, unless a later import has opened it again (each import has its own token).
     eventBus.on("import.render.start", () => {
-      this.importing = true;
-      queueMicrotask(() => { this.importing = false; });
+      const run = (this.importing = Symbol("import"));
+      queueMicrotask(() => { if (this.importing === run) this.importing = false; });
     });
     for (const end of ["import.render.complete", "import.done", "diagram.clear"]) eventBus.on(end, () => { this.importing = false; });
     eventBus.on("shape.add", 1500, (event: Any) => { if (this.importing) this.fitLabel(event.element); });
@@ -165,12 +165,12 @@ export class AnnotatedRenderer extends BaseRenderer {
     const name = shape.businessObject.name ?? "";
     const text = displayCase(name, casing);
     // Only a weight other than the engine's, or a case that changes the text, changes the measure. Otherwise the
-    // label keeps the engine box and the engine lines exactly: the upstream renderer draws it, unless a colour token
-    // tints it, and then it is painted with the 0.5.0 call (see `drawLabel`).
+    // label keeps the engine box and lines: it is painted with the 0.5.0 call in the look colour that applies to it
+    // (`branchLabelText` on a branch label, else `labelText`), see `drawLabel`; without one the engine draws it.
     const base = this.textRenderer.getExternalStyle().fontWeight;
     const baseWeight = base === undefined || base === "normal" ? 400 : base === "bold" ? 700 : Number(base);
     const metrics = (weight !== undefined && weight !== baseWeight) || text !== name;
-    if (!metrics && !(branch && t.branchLabelText !== undefined)) return undefined;
+    if (!metrics && !(branch && t.branchLabelText !== undefined) && t.labelText === undefined) return undefined;
     return { text, weight, metrics };
   }
 

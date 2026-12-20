@@ -180,6 +180,13 @@ test("label wrap variants: engine weight, colour only, hyphens and a failed impo
   const wordsXml = xml.replace('name="Merge"', 'name="Supercalifragilistic-expialidocious"').replace('name="via web.shop"', 'name="via web-shop"')
     .replace('name="via mail"', 'name="viasupercalifragilisticexpialidocious"');
   const mediumPolicy = withTokens({ fontFamily: "Arial", gatewayLabelWeight: 500 });
+  // A look that sets only the label colour, and one that sets both colours: no label is restyled in weight or case.
+  const labelPolicy = withTokens({ fontFamily: "Arial", labelText: "#654321" });
+  const bothPolicy = withTokens({ fontFamily: "Arial", labelText: "#654321", branchLabelText: "#123456" });
+  // The document tints the gateway label: that colour wins over the look, as in 0.5.0.
+  const tintedXml = xml.replace(' xmlns:di="http://www.omg.org/spec/DD/20100524/DI"',
+    ' xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:color="http://www.omg.org/spec/BPMN/non-normative/color/1.0"')
+    .replace('<bpmndi:BPMNLabel>\n          <dc:Bounds x="210" y="138"', '<bpmndi:BPMNLabel color:color="#aa0000">\n          <dc:Bounds x="210" y="138"');
   const variants = {
     plain: { policy: plainPolicy },
     regular: { policy: regularPolicy },
@@ -195,6 +202,12 @@ test("label wrap variants: engine weight, colour only, hyphens and a failed impo
     regularWords: { policy: regularPolicy, xml: wordsXml },
     colourWords: { policy: colourPolicy, xml: wordsXml },
     mediumNarrow: { policy: mediumPolicy, xml: narrow100Xml },
+    label: { policy: labelPolicy },
+    labelWords: { policy: labelPolicy, xml: wordsXml },
+    both: { policy: bothPolicy },
+    regularTinted: { policy: regularPolicy, xml: tintedXml },
+    plainTinted: { policy: plainPolicy, xml: tintedXml },
+    stale: { staleMicrotask: true },
   };
   const { result } = await runInBrowser(fileURLToPath(new URL("./browser/page-label-wrap.mjs", import.meta.url)), "label-wrap-variants",
     page => page.evaluate(async (all) => {
@@ -211,13 +224,44 @@ test("label wrap variants: engine weight, colour only, hyphens and a failed impo
     assert.ok(result.plainWords.rendered.Flow_Mail_label.lines.length >= 2, JSON.stringify(result.plainWords.rendered.Flow_Mail_label));
     assert.ok(result.plainHyphen.rendered.Flow_Mail_label.lines.length >= 2, JSON.stringify(result.plainHyphen.rendered.Flow_Mail_label));
   });
-  await t.test("the engine weight in the stored case is an unstyled label: the upstream renderer draws it", () => {
+  // The reference look sets `labelText`; it is the 0.5.0 fill of every label the look does not tint otherwise.
+  const lookLabel = reference.presentation.looks.find(look => look.alias === profile).tokens.labelText;
+  assert.equal(lookLabel, "#22242a");
+  const restyled = ["Gateway_Split_label", "Flow_Web_label", "Flow_Mail_label", "Gateway_Merge_label"];
+  await t.test("the engine weight in the stored case keeps the 0.5.0 output: engine lines and boxes, look colour", () => {
     for (const [regular, plain] of [["regular", "plain"], ["regularNarrow", "plainNarrow"], ["regularWords", "plainWords"]]) {
-      assert.deepEqual(result[regular].rendered, result[plain].rendered, regular);
+      assert.deepEqual(layout(result[regular]), layout(result[plain]), regular);
       assert.deepEqual(result[regular].boxes, result[plain].boxes, regular);
       assert.deepEqual(result[regular].editor, result[regular].rendered, regular);
+      // 0.5.0 paints these labels with the engine call and the look weight, in the `labelText` colour.
+      for (const id of restyled) assert.equal(result[regular].rendered[id].weight, "400", `${regular} ${id}`);
+      for (const id of ["Start_label", "End_label"]) assert.equal(result[regular].rendered[id].weight, "normal", `${regular} ${id}`);
+      for (const id of ids) assert.equal(result[regular].fills[id], "rgb(34, 36, 42)", `${regular} ${id}`);
     }
     assert.ok(result.plainNarrow.rendered.Gateway_Split_label.lines.length >= 2);
+  });
+  await t.test("a look with only labelText, or with both label colours, tints every label as 0.5.0", () => {
+    assert.deepEqual(layout(result.label), layout(result.plain));
+    assert.deepEqual(layout(result.labelWords), layout(result.plainWords));
+    assert.deepEqual(layout(result.both), layout(result.plain));
+    for (const run of [result.label, result.labelWords, result.both]) assert.deepEqual(run.editor, run.rendered);
+    for (const id of ids) {
+      assert.equal(result.label.fills[id], "rgb(101, 67, 33)", id);
+      assert.equal(result.labelWords.fills[id], "rgb(101, 67, 33)", id);
+      assert.equal(result.both.fills[id], branches.includes(id) ? "rgb(18, 52, 86)" : "rgb(101, 67, 33)", id);
+    }
+  });
+  await t.test("a label the document tints keeps its colour and the engine lines and boxes", () => {
+    assert.notEqual(result.regularTinted.saved, result.regular.saved);
+    for (const run of [result.regularTinted, result.plainTinted]) {
+      assert.equal(run.fills.Gateway_Split_label, "rgb(170, 0, 0)");
+      assert.deepEqual(layout(run), layout(result.plain));
+      assert.deepEqual(run.editor, run.rendered);
+    }
+    assert.equal(result.regularTinted.rendered.Gateway_Split_label.weight, "400");
+  });
+  await t.test("the import-window microtask of an earlier import does not close a later one", () => {
+    assert.deepEqual(result.stale.importWindow, { during: true, after: false });
   });
   await t.test("a colour-only branch token keeps the engine lines and boxes, broken words included", () => {
     assert.deepEqual(layout(result.colour), layout(result.plain));
@@ -342,4 +386,26 @@ test("label wrap on the fixture: the formatted export writes branch edge labels 
     assert.doesNotMatch(cell[0], /labelWidth|whiteSpace=wrap/);
     assert.doesNotMatch(cell[1], /width=|as="offset"/);
   }
+});
+
+test("label wrap on the fixture: the formatted export counts explicit lines in the stated height", async () => {
+  const exported = async (look, source) => {
+    const options = { businessPolicy: look, profile };
+    const { rootElement } = await parseDefinitions(source, options);
+    return new TextDecoder().decode(await exportDiagram(rootElement, "drawio", options));
+  };
+  const widthOf = out => Number(out.match(/value="First[^"]*Second words here" style="[^"]*labelWidth=([\d.]+);/)?.[1]);
+  const named = xml.replace('name="Is the stock available?"', 'name="First&#10;Second words here"');
+  const box = (w, h) => named.replace('<dc:Bounds x="210" y="138" width="120" height="30" />', `<dc:Bounds x="210" y="138" width="${w}" height="${h}" />`);
+  assert.notEqual(named, xml);
+  const look = withTokens({ gatewayLabelWeight: 700 });
+  // One line high, but two explicit lines that each hold in 120 px: exported as stored.
+  assert.ok(bold("Second words here") <= 120);
+  assert.equal(widthOf(await exported(look, box(120, 14))), 120);
+  // At 60 px the second explicit line needs a break: the box widens to that line, not to the 90 px wrap width.
+  assert.ok(bold("Second words here") > 60);
+  assert.equal(widthOf(await exported(look, box(60, 14))), Math.ceil(bold("Second words here")));
+  const fitted = fitExternalLabel("First\nSecond words here", { x: 210, y: 138, width: 60, height: 14 }, true, bold, LINE);
+  assert.deepEqual(fitted.lines, ["First", "Second words here"]);
+  assert.equal(fitted.bounds.width, Math.ceil(bold("Second words here")));
 });

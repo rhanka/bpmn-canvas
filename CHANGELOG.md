@@ -13,8 +13,9 @@
   (wrapped at spaces at the stated width, within the stated height), and widens its label width otherwise, with
   the measure of the drawing (bold from weight 600). The stored BPMNLabel bounds are not rewritten. Labels the
   look does not restyle in weight or case (a colour token alone, or the engine weight in the stored case) keep
-  the engine box and lines exactly, as in 0.5.0, including the engine breaks at hyphens and inside a word wider
-  than the box; without a colour token the upstream renderer draws them.
+  the 0.5.0 output exactly: the engine box and lines, including the engine breaks at hyphens and inside a word
+  wider than the box, in the look colour that applies to them (`branchLabelText` on a branch label, else
+  `labelText`) or in the colour the document gives the label.
 
 ## 0.5.0
 

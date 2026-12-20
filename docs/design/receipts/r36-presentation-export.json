@@ -28,7 +28,7 @@
       },
       "new": {
         "bytes": 2642172,
-        "sha256": "9706236597ebe2da7e8bd1b3966094214141ce899069c1e855a1cfe7604fb1c6"
+        "sha256": "78f9dd34eb569020b3dbb61df63603d95b18c78ed44b67ded73af5366fa6a33d"
       }
     },
     {
@@ -40,7 +40,7 @@
       },
       "new": {
         "bytes": 1225,
-        "sha256": "b2c7520593503ad11dd6665297ccb8083ee0ea246340b9461db2b9a25096cf53"
+        "sha256": "9c63655a9b4d0d9c9f2312ee5f10b38f174353c611059086a73ddf42ccf9d442"
       }
     },
     {
@@ -75,8 +75,8 @@
         "sha256": "c6b98d195e882f7f1d337f9834f86cc1a66f179fbe336907492ffbf8b8f12aa7"
       },
       "new": {
-        "bytes": 42276,
-        "sha256": "db260e41543eae3526ccf224b44492e49275e89b6a21aa372c517b0afcdc4bef"
+        "bytes": 42407,
+        "sha256": "cf0b2f0af7133e3ec43550900c735421a32a2138a2e089c2e6419c2e0014ebb7"
       }
     },
     {
@@ -99,8 +99,8 @@
         "sha256": "21a6d2c9638132fdd5bdcc093474567d9d5aa85226a7630b5ef8d6213e76c67d"
       },
       "new": {
-        "bytes": 42219,
-        "sha256": "561ac629d826298a32e7b2082f0e5343c7ebc468bd2bc9df2276d55aa2cc5ff3"
+        "bytes": 42399,
+        "sha256": "f019375d0fc8a8c591b93456f7d8601fe1271bacfd16011d9830c5a2aa909b99"
       }
     },
     {
