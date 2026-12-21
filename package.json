@@ -82,7 +82,7 @@
     "package.json"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=26"
   },
   "scripts": {
     "prepublishOnly": "node scripts/check-brand-release.mjs",
@@ -90,7 +90,7 @@
     "gen": "node scripts/gen-css.mjs",
     "build": "npm run clean && npm run gen && tsc -p tsconfig.build.json && node scripts/build-assets.mjs && node scripts/build-browser.mjs",
     "typecheck": "npm run gen && tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test tests/*.test.mjs",
+    "test": "npm run build && NODE_OPTIONS=--test-reporter=tap node --test tests/*.test.mjs",
     "e3": "node experiments/e3/run.mjs",
     "typecheck:compat": "tsc -p tests/types/tsconfig.json"
   },
@@ -105,7 +105,7 @@
   },
   "devDependencies": {
     "@assistant-ui/react": "^0.15.22",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "axe-core": "^4.13.0",
@@ -117,7 +117,7 @@
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "typescript": "^5.6.0",
-    "vitest": "^3.2.4",
+    "vitest": "^5.1.2",
     "xmllint-wasm": "^5.3.0"
   },
   "peerDependencies": {

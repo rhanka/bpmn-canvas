@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking**: Node 26 or later is required (`engines.node` >=26); CI, Pages and release run on Node 26; dev
+  tooling moves to vitest 5 (`@types/node` ^26.6.12, `vitest` ^5.1.2; `tinypool` removed). `vite` stays on 7
+  because `vitest` 5 declares `vite` `^6.4.0 || ^7.0.0 || ^8.0.0` as a peer dependency. `npm test` sets
+  `NODE_OPTIONS=--test-reporter=tap` so child `node --test` runs emit TAP on Node 26.
+
 ## 0.5.1
 
 - Fixed: text no longer breaks inside a word. `wrapText` and every text fit built on it (layout label boxes,
