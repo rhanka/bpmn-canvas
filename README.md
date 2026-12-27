@@ -108,9 +108,14 @@ never calls the network.
 | Malformed XML | `invalid-xml`. An initial one leaves the handle in `error`; a later `setXml` returns `{applied:false, reason:"invalid"}` and keeps the last good document. |
 
 Diagnostic codes: `invalid-xml`, `import-failed`, `import-warning`, `unresolved-reference`,
-`unparsable-content`, `duplicate-id`, `comments-present`, `missing-di`, `partial-di`,
+`unparsable-content`, `duplicate-id`, `comments-present`, `missing-di`, `partial-di`, `edge-label-collision`,
 `incomplete-io-specification`, `filtered-small`, `render-failed`, `layout-unsupported`,
 `layout-failed`, `read-only-lossy`, `save-failed`, `watermark-refused`, `styles-missing`, `asset-load-failed`.
+
+On import, `edge-label-collision` warns when a stored edge path intersects the interior of another element's
+explicit external label bounds in the same diagram. The warning by itself leaves the document editable.
+IDs are ordered edge first, label owner second. The document limit is 100 distinct pairs counted per plane,
+so 100 collision warnings means at least 100 pairs. Handle the new code in exhaustive `DiagnosticCode` switches.
 
 ## Profiles
 

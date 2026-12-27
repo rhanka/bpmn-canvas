@@ -49,6 +49,7 @@ export type DiagnosticCode =
   | "comments-present"
   | "missing-di"
   | "partial-di"
+  | "edge-label-collision"
   | "incomplete-io-specification"
   | "filtered-small"
   | "render-failed"

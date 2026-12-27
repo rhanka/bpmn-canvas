@@ -31,9 +31,11 @@ window.labelWrap = async (variant = {}) => {
   holder.remove();
   const host = document.getElementById("app");
   host.style.cssText = "width:1000px;height:600px;position:relative";
-  const handle = createBpmnCanvas(host, { ...options, xml, layoutOnLoad: false });
+  const emittedDiagnostics = [];
+  const handle = createBpmnCanvas(host, { ...options, xml, layoutOnLoad: false, onDiagnostic: d => emittedDiagnostics.push(d) });
   try {
     await handle.ready;
+    const sameBytes = (await handle.getXml()) === xml;
     const registry = handle.modeler.get("elementRegistry");
     const boxes = Object.fromEntries(registry.filter(e => e.type === "label").map(e => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height }]));
     const saved = (await handle.modeler.saveXML()).xml;
@@ -64,7 +66,55 @@ window.labelWrap = async (variant = {}) => {
     }
     const fills = Object.fromEntries([...host.querySelectorAll('[data-element-id$="_label"] text')]
       .map(text => [text.closest("[data-element-id]").getAttribute("data-element-id"), text.style.fill || text.getAttribute("fill")]));
-    return { diagnostics, rendered, editor: labels(host), boxes, saved, importWindow, fills };
+    return {
+      diagnostics, rendered, editor: labels(host), boxes, saved, importWindow, fills, sameBytes,
+      canvasDiagnostics: handle.getDiagnostics(), emittedDiagnostics, readOnly: handle.isReadOnly(),
+    };
+  } finally {
+    handle.destroy();
+  }
+};
+
+window.labelCollisionUpdates = async (clearXml, commentedXml) => {
+  const businessPolicy = structuredClone(window.__fixture.policy);
+  businessPolicy.presentation.looks.push({ alias: "look-plain", renderer: "upstream" });
+  const options = { businessPolicy, profile: "look-plain" };
+  const { diagrams, diagnostics } = await renderDiagrams(fixtureXml, options);
+  const host = document.getElementById("app");
+  host.style.cssText = "width:1000px;height:600px;position:relative";
+  const emitted = [];
+  const handle = createBpmnCanvas(host, {
+    ...options, xml: fixtureXml, revision: "original", onDiagnostic: d => emitted.push(d),
+  });
+  let layoutRuns = 0;
+  const snapshot = () => ({
+    stored: handle.getDiagnostics(),
+    emitted: emitted.splice(0),
+    readOnly: handle.isReadOnly(),
+    reason: handle.getReadOnlyReason(),
+    layoutRuns,
+  });
+  try {
+    await handle.ready;
+    const layoutService = handle.modeler.get("bpmnCanvasLayout");
+    const runLayout = layoutService.run.bind(layoutService);
+    layoutService.run = (...args) => {
+      layoutRuns++;
+      return runLayout(...args);
+    };
+    const initial = snapshot();
+    const echoResult = await handle.setXml(clearXml, { revision: "original", layoutOnLoad: true });
+    const echo = snapshot();
+    const clearResult = await handle.setXml(clearXml, { revision: "clear" });
+    const clear = snapshot();
+    const layoutResult = await handle.setXml(fixtureXml, { revision: "layout", layoutOnLoad: true });
+    const layout = snapshot();
+    const lossyResult = await handle.setXml(commentedXml, { revision: "comment" });
+    const lossy = snapshot();
+    return {
+      diagnostics, svg: diagrams[0]?.svg,
+      initial, echoResult, echo, clearResult, clear, layoutResult, layout, lossyResult, lossy,
+    };
   } finally {
     handle.destroy();
   }

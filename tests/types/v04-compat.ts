@@ -13,6 +13,7 @@ const file: Promise<Uint8Array> = parseDefinitions("<x/>").then((r) => exportMod
 const names: string[] = listDiagrams("<x/>").map((d) => d.name);
 const codes: IoErrorCode[] = ["free-annotation", "orphan-application", "invalid-semantics", "missing-semantics"];
 const diagnostic: DiagnosticCode = "load-layout-failed";
+const collision: DiagnosticCode = "edge-label-collision";
 
 const setXmlOptions: SetXmlOptions = { revision: "r", layoutOnLoad: true };
 export async function canvas(host: HTMLElement): Promise<BpmnCanvasHandle> {
@@ -40,4 +41,4 @@ export const props: BpmnWorkshopProps = {
 };
 export const resolver = navigationResolver(rules);
 export const workshop = BpmnWorkshop;
-export const used = [file, names, codes, diagnostic];
+export const used = [file, names, codes, diagnostic, collision];

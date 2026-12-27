@@ -3,6 +3,7 @@
  * `analyzeXml` also runs under Node through bpmn-moddle, which is how the corpus is tested.
  */
 import type { Diagnostic } from "../types.js";
+import { detectEdgeLabelCollisions } from "./di-collisions.js";
 
 export interface ModdleWarning {
   readonly message: string;
@@ -104,7 +105,7 @@ function collectDiTargets(el: ModdleEl, into: ModdleEl[]): void {
   }
 }
 
-/** Missing and partial DI, from a moddle `bpmn:Definitions`. */
+/** DI and semantic diagnostics from a moddle `bpmn:Definitions`. */
 export function analyzeDefinitions(definitions: ModdleEl): Diagnostic[] {
   const out: Diagnostic[] = [];
   const diagrams = list(definitions["diagrams"]);
@@ -146,7 +147,7 @@ export function analyzeDefinitions(definitions: ModdleEl): Diagnostic[] {
   if (missing.length > 0) {
     out.push({ code: "partial-di", severity: "warning", ids: cap(missing), message: `${missing.length} element(s) have no diagram shape or edge and are not drawn.` });
   }
-  return out;
+  return out.concat(detectEdgeLabelCollisions(definitions));
 }
 
 /** An ioSpecification without inputSet/outputSet is invalid against the OMG XSD. Reported, never silently fixed. */
