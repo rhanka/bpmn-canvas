@@ -8,12 +8,14 @@ import { JSDOM } from "jsdom";
 import { textWidth, wrapText, layoutProcess, parseProcesses } from "../dist/layout/index.js";
 import { fitExternalLabel, defaultExternalLabelBounds } from "../dist/internal/textMetrics.js";
 import { parseDefinitions, export as exportDiagram } from "../dist/io/index.js";
+import { analyzeXml } from "../dist/index.js";
 import { runInBrowser } from "./browser/harness.mjs";
 
 globalThis.DOMParser ??= new JSDOM().window.DOMParser;
 
 const profile = "legend";
 const xml = readFileSync(new URL("./fixtures/label-wrap/labels.bpmn", import.meta.url), "utf8");
+const collisionRecords = diagnostics => diagnostics.filter(d => d.code === "edge-label-collision");
 const reference = JSON.parse(readFileSync(new URL("../policy/reference-look.json", import.meta.url), "utf8")).policy;
 const lookTokens = { fontFamily: "Arial", branchLabelCase: "upper", branchLabelWeight: 700, gatewayLabelWeight: 700 };
 /** The neutral reference look with the look tokens of an annotated caller policy. */
@@ -126,6 +128,15 @@ test("label wrap on the fixture: static render and canvas share lines and widene
   const { result } = await runInBrowser(fileURLToPath(new URL("./browser/page-label-wrap.mjs", import.meta.url)), "label-wrap",
     page => page.evaluate(() => window.labelWrap()), { policy, profile });
   const { rendered, editor, boxes, saved } = result;
+  await t.test("import reports the same collision in render, stored diagnostics and the callback", async () => {
+    const { diagnostics, lossy } = await analyzeXml(xml);
+    assert.deepEqual(diagnostics.map(d => d.code), ["edge-label-collision"]);
+    for (const records of [result.diagnostics, result.canvasDiagnostics, result.emittedDiagnostics]) {
+      assert.deepEqual(collisionRecords(records), diagnostics);
+    }
+    assert.equal(lossy, false);
+    assert.equal(result.readOnly, false);
+  });
   await t.test("lines", () => {
     assert.deepEqual(rendered.Gateway_Merge_label.lines, ["Merge"]);
     assert.deepEqual(rendered.Flow_Web_label.lines, ["VIA WEB.SHOP"]);
@@ -165,6 +176,46 @@ test("label wrap on the fixture: static render and canvas share lines and widene
     assert.match(saved, /<dc:Bounds x="313" y="262" width="64" height="14" \/>/);
     assert.match(saved, /<dc:Bounds x="210" y="138" width="120" height="30" \/>/);
   });
+  await t.test("import preserves the XML bytes and saved waypoints", () => {
+    assert.equal(result.sameBytes, true);
+    const waypoints = text => [...text.matchAll(/<di:waypoint x="([^"]+)" y="([^"]+)"\s*\/>/g)]
+      .map(([, x, y]) => [Number(x), Number(y)]);
+    assert.equal(waypoints(xml).length, 16);
+    assert.deepEqual(waypoints(saved), waypoints(xml));
+  });
+});
+
+test("stored collisions follow the imported revision in the plain look", { timeout: 120000 }, async () => {
+  const clearXml = xml.replace('x="210" y="138" width="120" height="30"', 'x="60" y="138" width="120" height="30"');
+  const commentedXml = xml.replace("<bpmn:process", "<!-- review note --><bpmn:process");
+  const { diagnostics } = await analyzeXml(xml);
+  const { result } = await runInBrowser(fileURLToPath(new URL("./browser/page-label-wrap.mjs", import.meta.url)), "label-collision-updates",
+    page => page.evaluate(([clear, commented]) => window.labelCollisionUpdates(clear, commented), [clearXml, commentedXml]), { policy, profile });
+
+  assert.match(result.svg, /<svg\b/);
+  assert.deepEqual(collisionRecords(result.diagnostics), diagnostics);
+  for (const state of [result.initial, result.layout, result.lossy]) {
+    assert.deepEqual(collisionRecords(state.stored), diagnostics);
+    assert.deepEqual(collisionRecords(state.emitted), diagnostics);
+  }
+  assert.deepEqual(result.echoResult, { applied: false, reason: "echo" });
+  assert.deepEqual(collisionRecords(result.echo.stored), diagnostics);
+  assert.deepEqual(collisionRecords(result.echo.emitted), []);
+  assert.deepEqual(result.clearResult, { applied: true });
+  assert.deepEqual(collisionRecords(result.clear.stored), []);
+  assert.deepEqual(collisionRecords(result.clear.emitted), []);
+  assert.deepEqual(result.layoutResult, { applied: true });
+  assert.ok(!result.layout.stored.some(d => d.code === "load-layout-failed"));
+  assert.equal(result.echo.layoutRuns, 0);
+  assert.equal(result.layout.layoutRuns, 1);
+  for (const state of [result.initial, result.echo, result.clear, result.layout]) assert.equal(state.readOnly, false);
+
+  assert.deepEqual(result.lossyResult, { applied: true });
+  assert.equal((await analyzeXml(commentedXml)).lossy, true);
+  assert.equal(result.lossy.readOnly, true);
+  assert.equal(result.lossy.reason, "lossy");
+  assert.ok(result.lossy.stored.some(d => d.code === "comments-present" && d.destructive));
+  assert.ok(result.lossy.emitted.some(d => d.code === "read-only-lossy"));
 });
 
 test("label wrap variants: engine weight, colour only, hyphens and a failed import", { timeout: 240000 }, async (t) => {
