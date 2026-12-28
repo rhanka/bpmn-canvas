@@ -100,15 +100,16 @@ never calls the network.
 |---|---|
 | Valid BPMN with full DI | Editable. |
 | Several diagrams, repeated names, several pools, message flows, shared root elements, collapsed sub-process with its own plane | Editable. Whole document, native `open()`; nothing is sliced or merged. |
-| Extension attributes and `extensionElements` content | Preserved. |
+| Extension attributes and `extensionElements` / `di:extension` content | Preserved, except `mixed-extension-content` content (see the `mixed-extension-content` row below). |
 | Element outside `extensionElements` that bpmn-moddle cannot read (`unparsable-content`), reference to a missing id (`unresolved-reference`), duplicate id (`duplicate-id`), XML comment (`comments-present`) | **Read-only by default**, with a diagnostic naming the ids. Saving would drop that content. `allowLossyEdit: true` overrides. |
+| Mixed foreign extension content (`mixed-extension-content`): a generic extension element with both direct non-whitespace text and child elements | **Read-only by default**, with a diagnostic naming the wrapper owner when available (and the diagram when available for `di:extension`). Saving can move text before its children and may change whitespace, whether the text originally came before or after a child; the original interleaving cannot be recovered. Keep the original XML to preserve the order. `allowLossyEdit: true` overrides. |
 | No `BPMNDiagram` | State `error`, diagnostic `missing-di` with the undrawn ids. DI is not generated. `getXml()` returns the input. |
 | Some elements without shape or edge | Editable, diagnostic `partial-di` with the ids. |
 | `ioSpecification` without `inputSet`/`outputSet` | Editable, diagnostic `incomplete-io-specification`. It is invalid against the OMG schema and is reported, never fixed silently. |
 | Malformed XML | `invalid-xml`. An initial one leaves the handle in `error`; a later `setXml` returns `{applied:false, reason:"invalid"}` and keeps the last good document. |
 
 Diagnostic codes: `invalid-xml`, `import-failed`, `import-warning`, `unresolved-reference`,
-`unparsable-content`, `duplicate-id`, `comments-present`, `missing-di`, `partial-di`, `edge-label-collision`,
+`unparsable-content`, `duplicate-id`, `comments-present`, `mixed-extension-content`, `missing-di`, `partial-di`, `edge-label-collision`,
 `incomplete-io-specification`, `filtered-small`, `render-failed`, `layout-unsupported`,
 `layout-failed`, `read-only-lossy`, `save-failed`, `watermark-refused`, `styles-missing`, `asset-load-failed`.
 
@@ -185,7 +186,10 @@ const titles = io.listDiagrams(xmlInput).map((d) => d.name); // diagram, else pr
 ```
 
 - `parseDefinitions(xml)` registers the shared semantic descriptor, returns `{ rootElement, elementsById, warnings }`,
-  and rejects invalid required semantics and unknown namespace versions. `createModdle()` exposes descriptor-aware
+  and rejects invalid required semantics and unknown namespace versions. On a successful parse, `warnings` is a
+  validated `readonly Diagnostic[]` — including `mixed-extension-content` when a generic extension element mixes
+  direct non-whitespace text with child elements — while `createModdle().fromXML` keeps returning raw reader warnings.
+  `createModdle()` exposes descriptor-aware
   `create`, `fromXML` and `toXML` operations for model authoring; use `parseDefinitions` for validated wire input.
   `[LX-DS-2]` and `[LX-DS-2]` are exported, and the verbatim descriptor is available at
   `@sentropic/bpmn-canvas/[LX-DS-2]`. Register it under `[LX-DS-4]` when using another moddle instance.

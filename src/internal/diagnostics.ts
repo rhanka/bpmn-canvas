@@ -4,6 +4,7 @@
  */
 import type { Diagnostic } from "../types.js";
 import { detectEdgeLabelCollisions } from "./di-collisions.js";
+import { detectMixedExtensionContent } from "./mixed-content.js";
 
 export interface ModdleWarning {
   readonly message: string;
@@ -107,7 +108,7 @@ function collectDiTargets(el: ModdleEl, into: ModdleEl[]): void {
 
 /** DI and semantic diagnostics from a moddle `bpmn:Definitions`. */
 export function analyzeDefinitions(definitions: ModdleEl): Diagnostic[] {
-  const out: Diagnostic[] = [];
+  const out: Diagnostic[] = detectMixedExtensionContent(definitions);
   const diagrams = list(definitions["diagrams"]);
   const covered = new Set<string>();
   for (const d of diagrams) {

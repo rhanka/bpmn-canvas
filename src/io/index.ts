@@ -7,7 +7,8 @@ import { encodeDrawio } from "./drawio-encode.js";
 import { IoError } from "./errors.js";
 import type { FidelityNotice, IoOptions } from "./errors.js";
 import { BpmnModdle } from "bpmn-moddle";
-import type { BpmnDefinitions, ModdleElement } from "../types.js";
+import type { BpmnDefinitions, Diagnostic, ModdleElement } from "../types.js";
+import { detectMixedExtensionContent } from "../internal/mixed-content.js";
 import { containedElements, markLexicalExecutable, readReferencePages, validateSemantics } from "./reference-model.js";
 import { referenceDrawio } from "./reference-drawio.js";
 import { referenceSparx } from "./reference-sparx.js";
@@ -71,8 +72,12 @@ export interface ParsedDefinitions {
   readonly elementsById: Readonly<Record<string, ModdleElement>>;
   readonly warnings: readonly unknown[];
 }
+/** Successful validated parse: raw reader warnings were refused, so only typed diagnostics remain. */
+export interface ValidatedDefinitions extends Omit<ParsedDefinitions, "warnings"> {
+  readonly warnings: readonly Diagnostic[];
+}
 /** Descriptor-aware parse: required semantic facts may not disappear as reader warnings. */
-export async function parseDefinitions(xml: string, options?: IoOptions): Promise<ParsedDefinitions> {
+export async function parseDefinitions(xml: string, options?: IoOptions): Promise<ValidatedDefinitions> {
   if (options?.descriptorId !== undefined && options.businessPolicy?.exportFacts?.descriptorId !== options.descriptorId) throw new IoError("profile-symbol", "Descriptor selection does not match policy", options.businessPolicy?.exportFacts?.descriptorId ? [options.businessPolicy.exportFacts.descriptorId] : []);
   if (/<!DOCTYPE/i.test(xml)) throw new IoError("dtd", "DTD is not supported");
   // Use the registered reader's exact tag/attribute resolution, but retain order as a String.
@@ -114,7 +119,7 @@ export async function parseDefinitions(xml: string, options?: IoOptions): Promis
     const w = parsed.warnings[0] as { message: string; element?: ModdleElement; context?: { element?: ModdleElement } };
     throw new IoError("invalid-semantics", w.message, [w.element?.id ?? w.context?.element?.id ?? root.id ?? ""]);
   }
-  return parsed as ParsedDefinitions;
+  return { ...parsed, warnings: detectMixedExtensionContent(root) };
 }
 export interface CodecConfiguration {
   readonly host?: string;
