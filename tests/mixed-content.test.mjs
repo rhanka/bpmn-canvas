@@ -29,7 +29,12 @@ const PAIR = [`<probe:x>before<probe:y/>after</probe:x>`, `<probe:x>beforeafter<
 const mixed = (extra) => ({ code: "mixed-extension-content", severity: "warning", destructive: true, message: MESSAGE, ...extra });
 const bpmnExpected = mixed({ ids: ["A"] });
 const diExpected = mixed({ ids: ["A_di"], diagramId: "D" });
-const onlyMixed = (diagnostics) => diagnostics.filter((d) => d.code === "mixed-extension-content");
+const missingDi = (ids) => ({
+  code: "missing-di",
+  severity: "error",
+  ids,
+  message: "The document has no BPMNDiagram, so there is nothing to draw. DI is not generated implicitly.",
+});
 
 test("the four paired inputs warn once each, stay lossy, and export identically within each pair", async () => {
   for (const [owner, build, expected] of [
@@ -42,13 +47,16 @@ test("the four paired inputs warn once each, stay lossy, and export identically 
       const result = await io.parseDefinitions(xml);
       assert.deepEqual(result.warnings, [expected], `${owner}: ${payload}`);
       const analysis = await analyzeXml(xml);
-      assert.deepEqual(onlyMixed(analysis.diagnostics), [expected], `${owner} analysis: ${payload}`);
+      assert.deepEqual(analysis.diagnostics, [expected], `${owner} analysis: ${payload}`);
       assert.equal(analysis.lossy, true, owner);
       parsed.push(result);
     }
     const [first, second] = parsed;
-    const bytes = async (r) => new TextDecoder().decode(await io.export(r.rootElement, "bpmn"));
-    assert.equal(await bytes(first), await bytes(second), `${owner}: the pair exports byte-identically (order already lost)`);
+    assert.deepEqual(
+      await io.export(first.rootElement, "bpmn"),
+      await io.export(second.rootElement, "bpmn"),
+      `${owner}: the pair exports byte-identically (order already lost)`,
+    );
     // Detection is pure: running it again changes nothing in the graph.
     const moddle = io.createModdle();
     const before = (await moddle.toXML(first.rootElement, { format: false })).xml;
@@ -60,13 +68,14 @@ test("the four paired inputs warn once each, stay lossy, and export identically 
 test("trailing CDATA and nested generic nodes warn on the wrapper owner", async () => {
   for (const payload of [
     `<probe:x>before<probe:y/><![CDATA[after]]></probe:x>`,
+    `<probe:x><probe:y/><![CDATA[after]]></probe:x>`,
     `<probe:x><probe:y>text<probe:z/></probe:y></probe:x>`,
     `<probe:x flag="v">before<probe:y/>after</probe:x>`,
   ]) {
     const xml = bpmnDoc(payload);
     assert.deepEqual((await io.parseDefinitions(xml)).warnings, [bpmnExpected], payload);
     const analysis = await analyzeXml(xml);
-    assert.deepEqual(onlyMixed(analysis.diagnostics), [bpmnExpected], payload);
+    assert.deepEqual(analysis.diagnostics, [bpmnExpected], payload);
     assert.equal(analysis.lossy, true, payload);
   }
 });
@@ -74,7 +83,7 @@ test("trailing CDATA and nested generic nodes warn on the wrapper owner", async 
 test("namespace alias spelling still warns", async () => {
   const xml = bpmnDoc(PAIR[0]).replace('xmlns:probe="urn:probe"', 'xmlns:p="urn:probe"').replaceAll("probe:", "p:");
   assert.deepEqual((await io.parseDefinitions(xml)).warnings, [bpmnExpected]);
-  assert.deepEqual(onlyMixed((await analyzeXml(xml)).diagnostics), [bpmnExpected]);
+  assert.deepEqual((await analyzeXml(xml)).diagnostics, [bpmnExpected]);
 });
 
 test("repeated hits on one owner emit a single warning", async () => {
@@ -84,7 +93,7 @@ test("repeated hits on one owner emit a single warning", async () => {
   ]) {
     const xml = bpmnDoc(payload);
     assert.deepEqual((await io.parseDefinitions(xml)).warnings, [bpmnExpected], payload);
-    assert.deepEqual(onlyMixed((await analyzeXml(xml)).diagnostics), [bpmnExpected], payload);
+    assert.deepEqual((await analyzeXml(xml)).diagnostics, [bpmnExpected], payload);
   }
 });
 
@@ -92,16 +101,18 @@ test("no-DI documents still warn in parse and analysis", async () => {
   const xml = noDiDoc(PAIR[0]);
   assert.deepEqual((await io.parseDefinitions(xml)).warnings, [bpmnExpected]);
   const analysis = await analyzeXml(xml);
-  assert.deepEqual(onlyMixed(analysis.diagnostics), [bpmnExpected]);
+  assert.deepEqual(analysis.diagnostics, [bpmnExpected, missingDi(["A"])]);
   assert.equal(analysis.lossy, true);
-  assert.ok(analysis.diagnostics.some((d) => d.code === "missing-di"));
 });
 
 test("text-only, attribute-only, indentation-only and descendant-only text stay silent", async () => {
   for (const payload of [
     `<probe:x>hello</probe:x>`,
     `<probe:x flag="v">hello</probe:x>`,
+    `<probe:x flag="v"/>`,
     `<probe:x>\n  <probe:y/>\n</probe:x>`,
+    `<probe:x><probe:y/><![CDATA[ ]]></probe:x>`,
+    `<probe:x><probe:y/>&#x20;</probe:x>`,
     `<probe:x><probe:y>text</probe:y></probe:x>`,
     `<probe:x><probe:y/></probe:x>`,
   ]) {
@@ -161,7 +172,7 @@ test("an owner without an id still warns and sets the gate, naming no ids", asyn
   assert.equal(parsed.warnings[0].destructive, true);
   assert.equal(Object.hasOwn(parsed.warnings[0], "ids"), false);
   const analysis = await analyzeXml(xml);
-  assert.equal(onlyMixed(analysis.diagnostics).length, 1);
+  assert.deepEqual(analysis.diagnostics, [mixed({})]);
   assert.equal(analysis.lossy, true);
 
   const shapeNoId = diDoc(PAIR[0]).replace('<bpmndi:BPMNShape id="A_di" bpmnElement="A">', '<bpmndi:BPMNShape bpmnElement="A">');
@@ -176,9 +187,10 @@ test("records are capped at 100 in traversal order", async () => {
     `<bpmn:task id="T${i}"><bpmn:extensionElements>${PAIR[0]}</bpmn:extensionElements></bpmn:task>`,
   ).join("");
   const xml = `${HEAD}<bpmn:process id="P">${tasks}</bpmn:process></bpmn:definitions>`;
-  const warnings = onlyMixed((await analyzeXml(xml)).diagnostics);
-  assert.equal(warnings.length, 100);
-  assert.deepEqual(warnings[0].ids, ["T0"]);
-  assert.deepEqual(warnings[99].ids, ["T99"]);
+  const expectedIds = Array.from({ length: 100 }, (_, i) => `T${i}`);
+  assert.deepEqual((await analyzeXml(xml)).diagnostics, [
+    ...expectedIds.map((id) => mixed({ ids: [id] })),
+    missingDi(expectedIds),
+  ]);
   assert.equal((await io.parseDefinitions(xml)).warnings.length, 100);
 });
