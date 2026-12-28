@@ -47,6 +47,7 @@ export type DiagnosticCode =
   | "unparsable-content"
   | "duplicate-id"
   | "comments-present"
+  | "mixed-extension-content"
   | "missing-di"
   | "partial-di"
   | "edge-label-collision"
