@@ -46,24 +46,43 @@ export function createModdle(options?: IoOptions): ModdleModel {
 }
 
 async function readExecutableXml(reader: InstanceType<typeof BpmnModdle>, xml: string, options?: { lax?: boolean }): Promise<ParsedDefinitions> {
-  // Keep the wire spelling until XML booleans have been normalized.
-  const property = reader.getType("bpmn:Process").$descriptor.propertiesByName.isExecutable;
-  const type = property.type;
-  property.type = "String";
+  // Keep every Boolean wire spelling until XML booleans have been normalized: the published
+  // reader stores only the exact `true` spelling as true, so the XSD-valid `1` would otherwise
+  // read as false and be written back as false. Companion admission still gets the executable
+  // evidence from the wider lexical spellings, exactly as before.
+  const booleanProperties = new Set<{ type: string }>();
+  for (const pkg of reader.getPackages() as Array<{ prefix: string; types?: Array<{ name: string }> }>) {
+    for (const typeDefinition of pkg.types ?? []) {
+      try {
+        for (const property of Object.values(reader.getType(`${pkg.prefix}:${typeDefinition.name}`).$descriptor.propertiesByName ?? {}) as Array<{ type: string }>) {
+          if (property.type === "Boolean") booleanProperties.add(property);
+        }
+      } catch { /* A type extending an unavailable base contributes no reader-local clone here. */ }
+    }
+  }
+  const booleanTypes = [...booleanProperties].map((property) => [property, property.type] as const);
+  for (const property of booleanProperties) property.type = "String";
   try {
     const parsed: ParsedDefinitions = await reader.fromXML(xml, options);
-    for (const process of parsed.rootElement.rootElements ?? []) {
-      if (process.$type !== "bpmn:Process" || typeof process.isExecutable !== "string") continue;
-      const wire = process.isExecutable;
-      // The published reader recognizes the exact `true` spelling: the model keeps that reading, so native
-      // bytes do not move, and only companion admission is told about the wider lexical spellings.
-      process.isExecutable = wire === "true";
-      const trimmed = wire.trim();
-      if (trimmed === "1" || trimmed === "true") markLexicalExecutable(process);
+    for (const element of containedElements(parsed.rootElement)) {
+      for (const property of Object.values(element.$descriptor?.propertiesByName ?? {}) as Array<{ name: string; type: string }>) {
+        if (!booleanProperties.has(property)) continue;
+        const wire = element[property.name];
+        if (Array.isArray(wire)) {
+          element[property.name] = wire.map((item) => typeof item === "string" ? item === "true" || item === "1" : item);
+          continue;
+        }
+        if (typeof wire !== "string") continue;
+        element[property.name] = wire === "true" || wire === "1";
+        if (element.$type === "bpmn:Process" && property.name === "isExecutable") {
+          const trimmed = wire.trim();
+          if (trimmed === "1" || trimmed === "true") markLexicalExecutable(element);
+        }
+      }
     }
     return parsed;
   } finally {
-    property.type = type;
+    for (const [property, type] of booleanTypes) property.type = type;
   }
 }
 const packagesOf = (options?: IoOptions): Record<string, unknown> => options?.descriptor ? { [options.descriptor.prefix]: structuredClone(options.descriptor) } : {};
