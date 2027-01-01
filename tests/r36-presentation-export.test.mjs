@@ -148,9 +148,9 @@ test("empty JavaScript policy preserves formatted export behavior", async () => 
   }
 });
 
-test("configured moddle reader keeps the published executable reading beside companion admission", async () => {
+test("configured moddle reader reads the exact executable spellings beside companion admission", async () => {
   const options = { businessPolicy: policy };
-  for (const [flag, reading] of [["true", true], ["1", false]]) {
+  for (const [flag, reading] of [["true", true], ["1", true]]) {
     const parsed = await createModdle(options).fromXML(source.replace('isExecutable="false"', `isExecutable="${flag}"`));
     assert.equal(parsed.elementsById["LX-Other"].isExecutable, reading);
     await assert.rejects(exportDiagram(parsed.rootElement, "drawio", options), { code: "multiple-participants" });
@@ -542,15 +542,14 @@ test("M6: a duplicate stored DI edge keeps main export bytes", async () => {
 
 const executableSpelling = singleTask.replace('<process id="LX-P">', '<process id="LX-P" isExecutable="1">');
 
-test("R6-M3: the wider executable spelling stays out of the model and its native bytes", async () => {
+test("R6-M3: the exact \"1\" executable spelling reads as true in the model and its native bytes", async () => {
   const options = { businessPolicy: policy };
   const { rootElement } = await parseDefinitions(executableSpelling, options);
-  assert.equal(rootElement.rootElements[0].isExecutable, false);
+  assert.equal(rootElement.rootElements[0].isExecutable, true);
   const reader = await createModdle(options).fromXML(executableSpelling);
-  assert.equal(reader.rootElement.rootElements[0].isExecutable, false);
-  // Saved output captured from c719c764 with the same input and policy.
+  assert.equal(reader.rootElement.rootElements[0].isExecutable, true);
   assert.equal(sha(await exportDiagram(rootElement, "bpmn", options)),
-    "8a3d5903366fd128b9a6763da99ed469c73f632549fd67e34393949f9bd3a7f0");
+    "7bcfc0bdd396d830c6677cd7f67b053d9b2a43c033b13b2984ca10fd165ddfec");
   const companion = await parseDefinitions(source.replace('isExecutable="false"', 'isExecutable="1"'), options);
   await assert.rejects(exportDiagram(companion.rootElement, "drawio", options), { code: "multiple-participants" });
 });
@@ -1105,14 +1104,13 @@ test("R9-M2: companion executable evidence ignores the parsing options and never
   const options = { businessPolicy: policy };
   const executableCompanion = source.replace('isExecutable="false"', 'isExecutable="1"');
   const plain = await parseDefinitions(executableCompanion);
-  assert.equal(plain.elementsById["LX-Other"].isExecutable, false);
-  // Saved output captured from main (b02c0a81) with the same input and policy.
+  assert.equal(plain.elementsById["LX-Other"].isExecutable, true);
   assert.equal(sha(await exportDiagram(plain.rootElement, "bpmn", options)),
-    "32140316a1b7be0d7e21ecaed438723f1c7811cba8cedaee9bcb57415ee75384");
+    "e4390dade0ecc65b4c7f49c5844ab054c2dd54bd39bc790de79525cd9d8e3e85");
   await assert.rejects(exportDiagram(plain.rootElement, "drawio", options), { code: "multiple-participants" });
   const moddle = await createModdle().fromXML(executableCompanion);
   const reference = moddle.elementsById["LX-Other"];
-  assert.equal(reference.isExecutable, false);
+  assert.equal(reference.isExecutable, true);
   await assert.rejects(exportDiagram(moddle.rootElement, "drawio", options), { code: "multiple-participants" });
   // Reading the wire spelling is evidence, not ownership: the first explicit write spends it, and the
   // caller's own `false` then admits the reference pool exactly as a stored non-executable process does.
